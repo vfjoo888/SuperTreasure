@@ -191,7 +191,7 @@ constexpr const char* kPhysical[kControlCount] = {
     "A / Cross", "B / Circle", "X / Square", "Y / Triangle", "LB / L1", "RB / R1", "LT / L2", "RT / R2",
     "Start / +", "Back / -", "L3 / LS", "R3 / RS", "D-pad Left", "D-pad Up", "D-pad Right", "D-pad Down",
 };
-constexpr int kTabs = 9;
+constexpr int kTabs = 6;
 
 namespace desc {
 constexpr const char* language = "Language of this menu.";
@@ -1139,33 +1139,8 @@ void video(MenuContext& c, const Labels& l) {
     const int lang = std::clamp(s.language, 0, 12);
     rows::begin("##video", c.height);
     rows::section(kCommon[lang][0]);
-    constexpr const char* kAspectText[13][3] = {
-        {"Aspect ratio", "Takes effect the next time the game starts.", "16:9 (original)"},
-        {"Formato schermo", "Si applica al prossimo avvio del gioco.", "16:9 (originale)"},
-        {"Seitenverhältnis", "Wird beim nächsten Spielstart wirksam.", "16:9 (Original)"},
-        {"Format d'image", "S'applique au prochain lancement du jeu.", "16:9 (original)"},
-        {"Relación de aspecto", "Se aplica la próxima vez que inicie el juego.", "16:9 (original)"},
-        {"화면 비율", "게임을 다시 시작하면 적용됩니다.", "16:9 (원본)"},
-        {"アスペクト比", "次回ゲーム起動時に適用されます。", "16:9 (オリジナル)"},
-        {"نسبة العرض إلى الارتفاع", "يتم تطبيقه عند تشغيل اللعبة في المرة القادمة.", "16:9 (أصلي)"},
-        {"Соотношение сторон", "Вступит в силу при следующем запуске игры.", "16:9 (оригинал)"},
-        {"En-boy oranı", "Oyun bir sonraki başlatıldığında geçerli olur.", "16:9 (özgün)"},
-        {"Beeldverhouding", "Wordt toegepast bij de volgende keer dat het spel start.", "16:9 (origineel)"},
-        {"画面比例", "将在下次启动游戏时生效。", "16:9 (原始)"},
-        {"畫面比例", "將在下次啟動遊戲時生效。", "16:9 (原始)"},
-    };
-    const char* aspect_names[] = {kAspectText[lang][2], "21:9", "32:9", "16:10"};
-    int aspect = std::max(0, s.aspect_ratio);
-    const char* aspect_label = kAspectText[lang][0];
-    const char* aspect_desc = kAspectText[lang][1];
-    if (rows::choice(aspect_label, &aspect, aspect_names, 4, 0, aspect_desc)) {
-        adjust_window_size_for_aspect(aspect, s.width, s.height);
-        s.aspect_ratio = aspect;
-        settings_changed(true);
-        ui::notify(aspect_desc);
-    }
-    // the window's size: four presets matching the selected aspect ratio, or the current custom size as a fifth
-    const int aspect_idx = std::clamp(s.aspect_ratio, 0, 3);
+    // the window's size: four 16:9 presets, or the current custom size as a fifth
+    const int aspect_idx = 0;
     char preset_labels[4][24];
     const char* sizes[5] = {};
     char custom[32];
@@ -1288,12 +1263,12 @@ void video(MenuContext& c, const Labels& l) {
     rows::section(kCommon[lang][2]);
     const char* vsync_names[] = {"On", "Fast", "Adaptive", "Off"};
     if (rows::choice(kCommon[lang][7], &s.vsync, vsync_names, 4, kDefaults.vsync, translated_desc(desc::vsync, lang))) settings_changed(true);
-    const char* caps[] = {"30 fps", "60 fps", "90 fps", "120 fps", "144 fps", "240 fps"};
-    constexpr int cap_values[] = {30, 60, 90, 120, 144, 240};
+    const char* caps[] = {"30 fps", "60 fps"};
+    constexpr int cap_values[] = {30, 60};
     int cap = 1;
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 2; ++i)
         if (cap_values[i] == s.frame_cap) cap = i;
-    if (rows::choice(l.frame_cap_label, &cap, caps, 6, 1, translated_desc(desc::frame_cap, lang)))
+    if (rows::choice(l.frame_cap_label, &cap, caps, 2, 1, translated_desc(desc::frame_cap, lang)))
         s.frame_cap = cap_values[cap], settings_changed(true);
     rows::section(kExtraUiText[lang].reset_sec);
     {
@@ -2810,8 +2785,7 @@ void draw_menu(MenuContext& c) {
     ImGui::Dummy(ImVec2(0, 4 * k));
 
     const int lang_idx = std::clamp(s.language, 0, 12);
-    const char* names[kTabs] = {l.video, l.audio, l.controls, l.overlay, l.system, kNetworkLabels[lang_idx].tab, "Speedrun",
-                                kDebugLabels[lang_idx].tab, kCheatsTabNames[lang_idx]};
+    const char* names[kTabs] = {l.video, l.audio, l.controls, l.overlay, l.system, kDebugLabels[lang_idx].tab};
     int current = -1;
     // Tabs follow the keyboard / controller focus: moving onto a tab with the arrows or the D-pad shows it (next
     // frame), with no Enter or A needed. The mouse still selects by clicking. Only a change of focus moves the tab: L / R
@@ -2862,10 +2836,7 @@ void draw_menu(MenuContext& c) {
                 case 2: controls(c, l); break;
                 case 3: overlay_tab(c); break;
                 case 4: system_tab(c, l); break;
-                case 5: network_tab(c); break;
-                case 6: speedrun_tab(c); break;
-                case 7: debug_tab(c); break;
-                default: cheats_tab(c); break;
+                default: debug_tab(c); break;
             }
             ImGui::EndChild();
             ImGui::PopStyleVar();

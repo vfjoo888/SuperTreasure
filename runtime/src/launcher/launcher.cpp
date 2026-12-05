@@ -2766,6 +2766,9 @@ bool wanted(const std::vector<std::string>& args, bool& config_mode) {
 }  // namespace
 
 void prepare_ultrawide_layouts() {
+#ifdef NX_GAME_NAME
+    if (std::strcmp(NX_GAME_NAME, "supertreasure") == 0) return;
+#endif
     const char* profile = std::getenv("NX_ASPECT_PROFILE");
     if (!profile || (std::strcmp(profile, "21:9") != 0 && std::strcmp(profile, "32:9") != 0)) return;
     const Kit kit = find_kit();

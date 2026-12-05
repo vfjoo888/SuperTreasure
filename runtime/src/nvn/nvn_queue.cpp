@@ -26,10 +26,7 @@
 
 namespace nx {
 uint64_t vsync_wait(uint64_t target);  // hle_vi.cpp
-}
-
-namespace nx {
-uint64_t vsync_wait(uint64_t target);  // hle_vi.cpp
+void signal_vsync_from_present();
 }
 
 namespace nx::nvn {
@@ -416,7 +413,7 @@ uint64_t pace_present(int interval) {
         const char* value = std::getenv("NX_FPS_LIMIT");
         if (!value || !*value) return 0;
         const int fps = std::atoi(value);
-        return fps == 90 || fps == 120 || fps == 144 || fps == 240 ? fps : 0;
+        return fps == 72 || fps == 80 || fps == 90 || fps == 120 || fps == 144 || fps == 240 ? fps : 0;
     }();
     static uint64_t custom_next = 0;
     static int prev_fps = 0;
@@ -450,7 +447,7 @@ uint64_t pace_present(int interval) {
         const uint64_t wait_ns = custom_next - now;
         // High-res waitable timer wakes within ~0.5 ms (wider spin at >=120 FPS on Windows to absorb scheduler jitter).
 #ifdef _WIN32
-        const uint64_t kSpinMarginNs = custom_fps >= 120 ? 2'500'000ull : 500'000ull;
+        const uint64_t kSpinMarginNs = custom_fps >= 200 ? 4'500'000ull : custom_fps >= 120 ? 3'000'000ull : 500'000ull;
 #else
         constexpr uint64_t kSpinMarginNs = 500'000ull;
 #endif
@@ -546,7 +543,11 @@ int frame_cap() {
     return cap;
 }
 
-uint64_t pace_present_now() { return pace_present(g_present_interval.load(std::memory_order_relaxed)); }
+uint64_t pace_present_now() {
+    const uint64_t r = pace_present(g_present_interval.load(std::memory_order_relaxed));
+    if (frame_cap() > 60) nx::signal_vsync_from_present();
+    return r;
+}
 
 // A game asks for its own rate for a moment (games/wonder/seed_guard.cpp): the cap drops to fps until released
 // (0), the setting is untouched. held_frame_cap() is the hold in force (0: none).
@@ -562,7 +563,8 @@ int held_frame_cap() {
 }
 
 void set_frame_cap(int fps) {
-    const int cap = fps == 30 || fps == 60 || fps == 90 || fps == 120 || fps == 144 || fps == 240 ? fps : 60;
+    const int cap =
+        fps == 30 || fps == 60 || fps == 72 || fps == 80 || fps == 90 || fps == 120 || fps == 144 || fps == 240 ? fps : 60;
     g_frame_cap.store(cap, std::memory_order_relaxed);
 }
 

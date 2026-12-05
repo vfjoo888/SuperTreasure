@@ -1,15 +1,624 @@
-// Captain Toad: Treasure Tracker (01009BF0072D4000, 1.4.2): what the shared runtime needs to know about the game.
+// Captain Toad: Treasure Tracker (01009BF0072D4000, 1.4.2): game-specific hooks for SuperTreasure.
+//
+// High-FPS support (72 / 80 / 90 / 120 / 144 / 240 FPS) without changing game speed or physics:
+// Captain Toad's EAD Tokyo `al::` / `sead::` engine is fixed-timestep 60 Hz. Rather than speeding up the
+// simulation, we decouple logic from rendering using a 60 Hz fixed-timestep accumulator:
+//   - Game simulation (`GameSystem::movement`) and controller polling (`sead::ControllerMgr::calc`)
+//     run at exact 60 Hz so movement, gravity, timers, enemies, and audio remain 100% original.
+//   - At 30 FPS cap, `GameSystem::movement` runs 2 logic ticks per render frame to keep 100% game speed.
+//   - At >60 FPS caps (72/80/90/120/144/240 Hz), rendering runs at the chosen cap while replaying
+//     `al::LiveActorKit::preDrawGraphics` on draw-only frames.
+//   - Camera (`sead::LookAtCamera`) and 3D model skeletons (`nn::g3d::SkeletonObj` world matrices)
+//     are linearly interpolated between the previous and current 60 Hz logic ticks by `alpha`, and
+//     restored immediately after rendering so game logic never observes interpolated values.
 #include <nx/game.h>
-#include <nx/runtime.h>
 #include <nx/gamelib.h>
 #include <nx/module.h>
+#include <nx/runtime.h>
+#include "platform.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <unordered_map>
+#include <vector>
 
 namespace nx {
 
+namespace nvn {
+int frame_cap();
+void wait_submits_so_far(int site);
+}  // namespace nvn
+
+namespace {
+
+template <typename T>
+inline T ld(uint64_t addr) {
+    T v{};
+    std::memcpy(&v, reinterpret_cast<const void*>(addr), sizeof(T));
+    return v;
+}
+
+template <typename T>
+inline void st(uint64_t addr, const T& v) {
+    std::memcpy(reinterpret_cast<void*>(addr), &v, sizeof(T));
+}
+
+inline bool valid_ptr(uint64_t p) { return p >= 0x100000000ull; }
+
+// ---- Captain Toad: Treasure Tracker 1.4.2 (`main` NSO) Offsets -----------------------------------
+
+constexpr uint64_t kOffProcFrame = 0x40cbb0;                 // al::GameFrameworkNx::procFrame_()
+constexpr uint64_t kOffControllerMgrCalc = 0x56a310;         // sead::ControllerMgr::calc()
+constexpr uint64_t kOffGameSystemMovement = 0x26abe0;        // GameSystem::movement()
+constexpr uint64_t kOffLiveActorKitClearGfx = 0x3090c0;      // al::LiveActorKit::clearGraphicsRequest()
+constexpr uint64_t kOffLiveActorKitUpdateGfx = 0x3090d0;     // al::LiveActorKit::updateGraphics()
+constexpr uint64_t kOffLiveActorKitPreDrawGfx = 0x309120;    // al::LiveActorKit::preDrawGraphics()
+constexpr uint64_t kOffCalculateSkeleton = 0x4b9930;         // nn::g3d::ModelObj::CalculateSkeleton(int)
+constexpr uint64_t kOffCalculateShape = 0x4b9ae0;            // nn::g3d::ModelObj::CalculateShape(int)
+
+constexpr uint64_t kModelDrawerDrawOffs[] = {
+    0x356770,  // al::ModelDrawerCubeMap::draw() const
+    0x3587b0,  // al::ModelDrawerDeferred::draw() const
+    0x3589f0,  // al::ModelDrawerDeferredFootPrint::draw() const
+    0x358c90,  // al::ModelDrawerDeferredSilhouette::draw() const
+    0x358e30,  // al::ModelDrawerDeferredSky::draw() const
+    0x3591b0,  // al::ModelDrawerDepthOnly::draw() const
+    0x359480,  // al::ModelDrawerDepthShadow::draw() const
+    0x359940,  // al::ModelDrawerForward::draw() const
+    0x359c30,  // al::ModelDrawerInvincible::draw() const
+};
+
+constexpr uint64_t kTickNs = 16'666'667ull;  // 60 Hz logic tick
+constexpr float kTeleportDistSq = 500.0f * 500.0f;
+constexpr float kCameraCutMinDot = 0.8660254f;  // cos(30 deg)
+
+Fn g_orig_proc_frame = nullptr;
+Fn g_orig_controller_calc = nullptr;
+Fn g_orig_game_system_movement = nullptr;
+Fn g_orig_model_drawer_draws[std::size(kModelDrawerDrawOffs)]{};
+
+Fn g_fn_clear_graphics = nullptr;
+Fn g_fn_pre_draw_graphics = nullptr;
+Fn g_fn_model_calc_skeleton = nullptr;
+Fn g_fn_model_calc_shape = nullptr;
+
+bool g_hooks_installed = false;
+bool g_run_calc = true;
+int g_ticks_this_frame = 1;
+float g_alpha = 1.0f;
+uint32_t g_logic_tick = 1;
+uint32_t g_render_frame = 1;
+uint64_t g_last_scene = 0;
+uint64_t g_last_ticked_kit = 0;
+
+uint64_t g_prev_ns = 0;
+uint64_t g_accum_ns = 0;
+
+uint64_t g_report_ns = 0;
+uint64_t g_report_frames = 0;
+uint64_t g_report_ticks = 0;
+
+// ---- Math & Camera Interpolation ----------------------------------------------------------------
+
+struct Vec3 {
+    float x, y, z;
+};
+
+static inline Vec3 vsub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+static inline float vdot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static inline Vec3 vcross(Vec3 a, Vec3 b) {
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+static inline Vec3 vnorm(Vec3 v) {
+    const float len = std::sqrt(vdot(v, v));
+    return len > 1e-6f ? Vec3{v.x / len, v.y / len, v.z / len} : v;
+}
+static inline Vec3 vlerp(Vec3 a, Vec3 b, float t) {
+    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+}
+
+// sead::LookAtCamera layout:
+//   +0x00: vtable*
+//   +0x08: float matrix[3][4] (row-major 3x4 view matrix)
+//   +0x38: Vec3 pos
+//   +0x44: Vec3 at
+//   +0x50: Vec3 up
+constexpr int kMaxCamSlots = 8;
+struct CameraSlot {
+    uint64_t cam_addr = 0;
+    bool valid = false;
+    bool applied = false;
+    Vec3 prev_pos{}, prev_at{}, prev_up{};
+    Vec3 curr_pos{}, curr_at{}, curr_up{};
+    uint8_t saved_state[0x5c - 0x08]{};
+};
+
+CameraSlot g_cam_slots[kMaxCamSlots];
+
+void write_lookat_matrix(uint64_t cam_addr, Vec3 pos, Vec3 at, Vec3 up) {
+    const Vec3 z = vnorm(vsub(pos, at));
+    const Vec3 x = vnorm(vcross(up, z));
+    const Vec3 y = vcross(z, x);
+    float m[3][4] = {
+        {x.x, x.y, x.z, -vdot(x, pos)},
+        {y.x, y.y, y.z, -vdot(y, pos)},
+        {z.x, z.y, z.z, -vdot(z, pos)},
+    };
+    std::memcpy(reinterpret_cast<void*>(cam_addr + 0x08), m, sizeof m);
+    std::memcpy(reinterpret_cast<void*>(cam_addr + 0x38), &pos, sizeof pos);
+    std::memcpy(reinterpret_cast<void*>(cam_addr + 0x44), &at, sizeof at);
+    std::memcpy(reinterpret_cast<void*>(cam_addr + 0x50), &up, sizeof up);
+}
+
+void camera_restore() {
+    for (CameraSlot& s : g_cam_slots) {
+        if (s.applied && valid_ptr(s.cam_addr)) {
+            std::memcpy(reinterpret_cast<void*>(s.cam_addr + 0x08), s.saved_state, sizeof s.saved_state);
+            s.applied = false;
+        }
+    }
+}
+
+void camera_reset() {
+    camera_restore();
+    for (CameraSlot& s : g_cam_slots) s = CameraSlot{};
+}
+
+// Captain Toad: LiveActorKit + 0x28 -> cam_dir; cam_dir + 0x00 -> SceneCameraInfo*
+uint64_t get_scene_camera_info(uint64_t kit) {
+    if (!valid_ptr(kit)) return 0;
+    const uint64_t cam_dir = ld<uint64_t>(kit + 0x28);
+    return valid_ptr(cam_dir) ? ld<uint64_t>(cam_dir + 0x00) : 0;
+}
+
+uint64_t get_view_lookat_cam(uint64_t info, int view) {
+    if (!valid_ptr(info)) return 0;
+    const int32_t view_num = std::clamp(ld<int32_t>(info + 0x00), 0, kMaxCamSlots);
+    if (view < 0 || view >= view_num) return 0;
+    const uint64_t view_arr = ld<uint64_t>(info + 0x08);
+    if (!valid_ptr(view_arr)) return 0;
+    const uint64_t view_info = ld<uint64_t>(view_arr + uint64_t(view) * 8);
+    if (!valid_ptr(view_info) || ld<uint8_t>(view_info + 0x04) == 0) return 0;
+    const uint64_t cam = ld<uint64_t>(view_info + 0x08);
+    return valid_ptr(cam) ? cam : 0;
+}
+
+void camera_capture(uint64_t kit) {
+    const uint64_t info = get_scene_camera_info(kit);
+    if (!info) return;
+    const int32_t view_num = std::clamp(ld<int32_t>(info + 0x00), 0, kMaxCamSlots);
+    for (int i = 0; i < kMaxCamSlots; ++i) {
+        const uint64_t cam = (i < view_num) ? get_view_lookat_cam(info, i) : 0;
+        CameraSlot& s = g_cam_slots[i];
+        if (!cam) {
+            s = CameraSlot{};
+            continue;
+        }
+        Vec3 pos, at, up;
+        std::memcpy(&pos, reinterpret_cast<const void*>(cam + 0x38), sizeof pos);
+        std::memcpy(&at, reinterpret_cast<const void*>(cam + 0x44), sizeof at);
+        std::memcpy(&up, reinterpret_cast<const void*>(cam + 0x50), sizeof up);
+
+        if (s.valid && s.cam_addr == cam) {
+            s.prev_pos = s.curr_pos;
+            s.prev_at = s.curr_at;
+            s.prev_up = s.curr_up;
+        } else {
+            s.prev_pos = pos;
+            s.prev_at = at;
+            s.prev_up = up;
+        }
+        s.cam_addr = cam;
+        s.curr_pos = pos;
+        s.curr_at = at;
+        s.curr_up = up;
+        s.valid = true;
+    }
+}
+
+void camera_apply(uint64_t kit, float alpha) {
+    if (alpha >= 0.999f) return;
+    const uint64_t info = get_scene_camera_info(kit);
+    if (!info) return;
+    const int32_t view_num = std::clamp(ld<int32_t>(info + 0x00), 0, kMaxCamSlots);
+    for (int i = 0; i < view_num; ++i) {
+        const uint64_t cam = get_view_lookat_cam(info, i);
+        CameraSlot& s = g_cam_slots[i];
+        if (!cam || !s.valid || s.cam_addr != cam) continue;
+
+        const Vec3 dp = vsub(s.curr_pos, s.prev_pos);
+        if (vdot(dp, dp) > kTeleportDistSq) continue;
+        const Vec3 dir_prev = vnorm(vsub(s.prev_at, s.prev_pos));
+        const Vec3 dir_curr = vnorm(vsub(s.curr_at, s.curr_pos));
+        if (vdot(dir_prev, dir_curr) < kCameraCutMinDot) continue;
+
+        if (!s.applied) {
+            std::memcpy(s.saved_state, reinterpret_cast<const void*>(cam + 0x08), sizeof s.saved_state);
+            s.applied = true;
+        }
+        const Vec3 pos = vlerp(s.prev_pos, s.curr_pos, alpha);
+        const Vec3 at = vlerp(s.prev_at, s.curr_at, alpha);
+        const Vec3 up = vnorm(vlerp(s.prev_up, s.curr_up, alpha));
+        write_lookat_matrix(cam, pos, at, up);
+    }
+}
+
+// ---- 3D Skeleton / Model Interpolation ----------------------------------------------------------
+
+struct SkelHistory {
+    uint32_t tick = 0;
+    uint32_t blended_frame = 0;
+    uint32_t bones = 0;
+    bool has_prev = false;
+    bool moving = false;
+    bool applied = false;
+    uint64_t world_addr = 0;
+    std::vector<float> prev;
+    std::vector<float> curr;
+    std::vector<float> saved;
+};
+
+std::unordered_map<uint64_t, SkelHistory> g_skel_history;
+std::vector<SkelHistory*> g_blended_skels;
+
+void models_restore() {
+    for (SkelHistory* h : g_blended_skels) {
+        if (h->applied && valid_ptr(h->world_addr)) {
+            std::memcpy(reinterpret_cast<void*>(h->world_addr), h->saved.data(), h->saved.size() * sizeof(float));
+            h->applied = false;
+        }
+    }
+    g_blended_skels.clear();
+}
+
+void models_reset() {
+    models_restore();
+    g_skel_history.clear();
+}
+
+// Captain Toad:
+//   alModelCafe + 0x18 -> SimpleModelG3D*
+//   SimpleModelG3D + 0x08 -> nn::g3d::ModelObj*
+//   SimpleModelG3D + 0x38 -> int32_t* draw_buf_idx
+//   ModelObj + 0x38 -> nn::g3d::SkeletonObj*
+//   SkeletonObj + 0x50 -> uint16_t bone_count (each bone world mtx is 64 bytes = 16 floats at SkeletonObj + 0x20)
+void interpolate_model_cafe(CPU& c, uint64_t model_cafe) {
+    if (!valid_ptr(model_cafe)) return;
+    const uint64_t simple_g3d = ld<uint64_t>(model_cafe + 0x18);
+    if (!valid_ptr(simple_g3d)) return;
+    const uint64_t model_obj = ld<uint64_t>(simple_g3d + 0x08);
+    const uint64_t buf_idx_ptr = ld<uint64_t>(simple_g3d + 0x38);
+    if (!valid_ptr(model_obj) || !valid_ptr(buf_idx_ptr)) return;
+    const uint64_t skel = ld<uint64_t>(model_obj + 0x38);
+    if (!valid_ptr(skel)) return;
+    const uint64_t world_addr = ld<uint64_t>(skel + 0x20);
+    const uint32_t bones = ld<uint16_t>(skel + 0x50);
+    if (!valid_ptr(world_addr) || bones == 0 || bones > 512) return;
+
+    const size_t floats = size_t(bones) * 16;
+    const float* world = reinterpret_cast<const float*>(world_addr);
+    SkelHistory& h = g_skel_history[skel];
+    if (h.tick == g_logic_tick && (!h.moving || h.blended_frame == g_render_frame)) return;
+
+    if (h.tick != g_logic_tick) {
+        const bool continuous = (h.tick != 0 && h.tick + 1 == g_logic_tick && h.bones == bones);
+        if (h.bones != bones) {
+            h.prev.resize(floats);
+            h.curr.resize(floats);
+            h.saved.resize(floats);
+            h.bones = bones;
+        }
+        if (continuous) {
+            h.prev.swap(h.curr);
+        }
+        std::memcpy(h.curr.data(), world, floats * sizeof(float));
+        if (!continuous) {
+            std::memcpy(h.prev.data(), world, floats * sizeof(float));
+            h.has_prev = false;
+            h.moving = false;
+        } else {
+            // Root bone translation in 64-byte SIMD-aligned 4x4 matrix (indices 12, 13, 14).
+            const float dx = h.curr[12] - h.prev[12];
+            const float dy = h.curr[13] - h.prev[13];
+            const float dz = h.curr[14] - h.prev[14];
+            h.has_prev = (dx * dx + dy * dy + dz * dz) <= kTeleportDistSq;
+            bool changed = false;
+            if (h.has_prev && std::memcmp(h.prev.data(), h.curr.data(), floats * sizeof(float)) != 0) {
+                const float* p = h.prev.data();
+                const float* q = h.curr.data();
+                for (size_t k = 0; k < floats; ++k) {
+                    if (std::fabs(q[k] - p[k]) > 1e-6f) {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+            h.moving = changed;
+        }
+        h.tick = g_logic_tick;
+    }
+
+    if (h.moving && h.blended_frame != g_render_frame) {
+        const float a = std::clamp(g_alpha, 0.0f, 1.0f);
+        if (a < 0.999f) {
+            float* dst = reinterpret_cast<float*>(world_addr);
+            if (!h.applied) {
+                std::memcpy(h.saved.data(), dst, floats * sizeof(float));
+                h.world_addr = world_addr;
+                h.applied = true;
+                g_blended_skels.push_back(&h);
+            }
+            const float* p = h.prev.data();
+            const float* q = h.curr.data();
+            for (size_t k = 0; k < floats; ++k) dst[k] = p[k] + (q[k] - p[k]) * a;
+
+            const uint32_t calc_idx = ld<uint32_t>(buf_idx_ptr);
+            c.x[0] = model_obj;
+            c.x[1] = calc_idx;
+            g_fn_model_calc_skeleton(c);
+            c.x[0] = model_obj;
+            c.x[1] = calc_idx;
+            g_fn_model_calc_shape(c);
+        }
+        h.blended_frame = g_render_frame;
+    }
+}
+
+void interpolate_model_drawer(CPU& c, uint64_t drawer) {
+    if (!valid_ptr(drawer)) return;
+    if (nvn::frame_cap() <= 60 || !g_fn_model_calc_skeleton || !g_fn_model_calc_shape) return;
+    static const bool env_on = [] {
+        const char* e = std::getenv("NX_SUPERTREASURE_HIGH_FPS");
+        return !(e && e[0] == '0');
+    }();
+    if (!env_on) return;
+
+    const int32_t direct_cnt = ld<int32_t>(drawer + 0x24);
+    const uint64_t direct_items = ld<uint64_t>(drawer + 0x28);
+    if (direct_cnt <= 0 || direct_cnt > 4096 || !valid_ptr(direct_items)) return;
+
+    const uint64_t saved_x0 = c.x[0], saved_x1 = c.x[1];
+    for (int32_t m = 0; m < direct_cnt; ++m) {
+        interpolate_model_cafe(c, ld<uint64_t>(direct_items + uint64_t(m) * 8));
+    }
+    c.x[0] = saved_x0;
+    c.x[1] = saved_x1;
+}
+
+template <size_t I>
+void hook_model_drawer_draw(CPU& c) {
+    interpolate_model_drawer(c, c.x[0]);
+    if (g_orig_model_drawer_draws[I]) g_orig_model_drawer_draws[I](c);
+}
+
+constexpr Fn kModelDrawerHooks[] = {
+    &hook_model_drawer_draw<0>, &hook_model_drawer_draw<1>, &hook_model_drawer_draw<2>,
+    &hook_model_drawer_draw<3>, &hook_model_drawer_draw<4>, &hook_model_drawer_draw<5>,
+    &hook_model_drawer_draw<6>, &hook_model_drawer_draw<7>, &hook_model_drawer_draw<8>,
+};
+
+// ---- Core 60 Hz Fixed-Timestep Loop Hooks -------------------------------------------------------
+
+bool high_fps_interp_enabled() { return nvn::frame_cap() > 60; }
+
+void hook_proc_frame(CPU& c) {
+    const uint64_t now = plat::monotonic_ns();
+    if (!high_fps_interp_enabled()) {
+        if (g_last_scene) {
+            camera_reset();
+            models_reset();
+            g_last_scene = 0;
+            g_last_ticked_kit = 0;
+        }
+        g_run_calc = true;
+        g_alpha = 1.0f;
+        int ticks = 1;
+        if (nvn::frame_cap() < 60) {
+            if (!g_prev_ns) {
+                g_prev_ns = now;
+                g_accum_ns = 0;
+            } else {
+                uint64_t dt = now > g_prev_ns ? now - g_prev_ns : 0;
+                g_prev_ns = now;
+                if (dt > 100'000'000ull) dt = 2 * kTickNs;
+                g_accum_ns += dt;
+                ticks = 0;
+                while (g_accum_ns >= kTickNs && ticks < 2) {
+                    g_accum_ns -= kTickNs;
+                    ++ticks;
+                }
+                if (ticks == 0) {
+                    ticks = 1;
+                    g_accum_ns = 0;
+                }
+                if (g_accum_ns >= kTickNs) g_accum_ns = kTickNs - 1;
+            }
+        } else {
+            g_prev_ns = now;
+            g_accum_ns = 0;
+        }
+        g_ticks_this_frame = ticks;
+        ++g_render_frame;
+        g_orig_proc_frame(c);
+
+        static uint64_t speed_ns_low = 0;
+        static uint32_t speed_ticks_low = 0;
+        if (!speed_ns_low) speed_ns_low = now;
+        speed_ticks_low += uint32_t(g_ticks_this_frame);
+        if (now - speed_ns_low >= 1'000'000'000ull) {
+            const double sec = double(now - speed_ns_low) / 1e9;
+            plat::overlay_game_speed(double(speed_ticks_low) / sec / 60.0 * 100.0);
+            speed_ns_low = now;
+            speed_ticks_low = 0;
+        }
+        return;
+    }
+
+    if (!g_prev_ns) {
+        g_prev_ns = now;
+        g_report_ns = now;
+        g_run_calc = true;
+        g_alpha = 1.0f;
+    } else {
+        uint64_t dt = now > g_prev_ns ? now - g_prev_ns : 0;
+        g_prev_ns = now;
+        if (dt > 100'000'000ull) dt = kTickNs;
+        g_accum_ns += dt;
+        if (g_accum_ns >= kTickNs) {
+            g_accum_ns -= kTickNs;
+            if (g_accum_ns >= 2 * kTickNs) g_accum_ns = kTickNs;
+            g_run_calc = true;
+            g_ticks_this_frame = 1;
+            ++g_logic_tick;
+        } else {
+            g_run_calc = false;
+            g_ticks_this_frame = 0;
+        }
+        g_alpha = float(double(g_accum_ns) / double(kTickNs));
+    }
+
+    ++g_render_frame;
+    g_orig_proc_frame(c);
+    camera_restore();
+    models_restore();
+
+    ++g_report_frames;
+    if (g_run_calc) ++g_report_ticks;
+    static uint64_t speed_ns = 0;
+    static uint32_t speed_ticks = 0;
+    if (!speed_ns) speed_ns = now;
+    if (g_run_calc) ++speed_ticks;
+    if (now - speed_ns >= 1'000'000'000ull) {
+        const double sec = double(now - speed_ns) / 1e9;
+        plat::overlay_game_speed(double(speed_ticks) / sec / 60.0 * 100.0);
+        speed_ns = now;
+        speed_ticks = 0;
+    }
+    if (now - g_report_ns >= 5'000'000'000ull) {
+        const double sec = double(now - g_report_ns) / 1e9;
+        const double render_fps = double(g_report_frames) / sec;
+        const double logic_hz = double(g_report_ticks) / sec;
+        log("supertreasure: high-fps render=%.1f fps, logic=%.1f Hz (cap=%d)",
+            render_fps, logic_hz, nvn::frame_cap());
+        g_report_ns = now;
+        g_report_frames = 0;
+        g_report_ticks = 0;
+    }
+}
+
+void hook_controller_calc(CPU& c) {
+    if (g_run_calc) g_orig_controller_calc(c);
+}
+
+void run_pre_draw_graphics(CPU& c, uint64_t kit) {
+    if (!g_fn_pre_draw_graphics || !valid_ptr(kit)) return;
+    const uint64_t gfx = ld<uint64_t>(kit + 0x20);
+    const uint64_t light_keeper = valid_ptr(gfx) ? ld<uint64_t>(gfx + 0x88) : 0;
+    const uint64_t light_pre_pass = valid_ptr(light_keeper) ? ld<uint64_t>(light_keeper + 0x20) : 0;
+    const uint32_t saved_light_idx = valid_ptr(light_pre_pass) ? ld<uint32_t>(light_pre_pass + 0x8d4) : 0;
+
+    const uint64_t saved_x0 = c.x[0];
+    c.x[0] = kit;
+    g_fn_pre_draw_graphics(c);
+    c.x[0] = saved_x0;
+
+    if (valid_ptr(light_pre_pass)) st<uint32_t>(light_pre_pass + 0x8d4, saved_light_idx);
+}
+
+void hook_game_system_movement(CPU& c) {
+    if (high_fps_interp_enabled()) nvn::wait_submits_so_far(0);
+    camera_restore();
+    models_restore();
+
+    const uint64_t game_sys = c.x[0];
+    const uint64_t seq = valid_ptr(game_sys) ? ld<uint64_t>(game_sys + 0x10) : 0;
+    const uint64_t scene = valid_ptr(seq) ? ld<uint64_t>(seq + 0x78) : 0;
+    const bool scene_alive = valid_ptr(scene) && ld<uint8_t>(scene + 0x80) != 0;
+    const uint64_t kit = scene_alive ? ld<uint64_t>(scene + 0x90) : 0;
+
+    if (scene != g_last_scene) {
+        camera_reset();
+        models_reset();
+        g_last_scene = scene;
+        g_last_ticked_kit = 0;
+    }
+
+    // Never run a draw-only frame on a newly created/entered scene before its first logic tick.
+    if (!g_run_calc && valid_ptr(kit) && kit != g_last_ticked_kit) {
+        g_run_calc = true;
+        g_accum_ns = 0;
+        g_alpha = 1.0f;
+    }
+
+    if (g_run_calc) {
+        g_orig_game_system_movement(c);
+        for (int t = 1; t < g_ticks_this_frame; ++t) {
+            if (g_fn_clear_graphics && valid_ptr(kit)) {
+                const uint64_t saved_x0 = c.x[0];
+                c.x[0] = kit;
+                g_fn_clear_graphics(c);
+                c.x[0] = saved_x0;
+            }
+            c.x[0] = game_sys;
+            g_orig_game_system_movement(c);
+        }
+        if (valid_ptr(kit)) g_last_ticked_kit = kit;
+        if (high_fps_interp_enabled() && valid_ptr(kit)) {
+            camera_capture(kit);
+            camera_apply(kit, g_alpha);
+            if (g_alpha < 0.999f) run_pre_draw_graphics(c, kit);
+        }
+        return;
+    }
+
+    if (!valid_ptr(kit)) return;
+
+    camera_apply(kit, g_alpha);
+    run_pre_draw_graphics(c, kit);
+}
+
+bool install_hook(const LoadedModule* lm, uint64_t off, Fn hook, Fn& orig) {
+    if (!lm || !lm->table || (off & 3) || off >= lm->info->text_size) return false;
+    Fn cur = lm->table[off / 4];
+    if (!cur) return false;
+    orig = cur;
+    lm->table[off / 4] = hook;
+    return true;
+}
+
+void install_high_fps_hooks() {
+    const ModuleInfo* main_info = game_lib().main;
+    if (!main_info) return;
+    const LoadedModule* lm = module_at(main_info->base);
+    if (!lm) return;
+
+    g_fn_clear_graphics = lm->table[kOffLiveActorKitClearGfx / 4];
+    g_fn_pre_draw_graphics = lm->table[kOffLiveActorKitPreDrawGfx / 4];
+    g_fn_model_calc_skeleton = lm->table[kOffCalculateSkeleton / 4];
+    g_fn_model_calc_shape = lm->table[kOffCalculateShape / 4];
+
+    const bool ok1 = install_hook(lm, kOffProcFrame, &hook_proc_frame, g_orig_proc_frame);
+    const bool ok2 = install_hook(lm, kOffControllerMgrCalc, &hook_controller_calc, g_orig_controller_calc);
+    const bool ok3 = install_hook(lm, kOffGameSystemMovement, &hook_game_system_movement, g_orig_game_system_movement);
+    int model_ok = 0;
+    for (size_t i = 0; i < std::size(kModelDrawerDrawOffs); ++i) {
+        if (install_hook(lm, kModelDrawerDrawOffs[i], kModelDrawerHooks[i], g_orig_model_drawer_draws[i]))
+            ++model_ok;
+    }
+    g_hooks_installed = ok1 && ok2 && ok3 && model_ok > 0;
+    log("supertreasure: high-fps hooks installed=%d (proc=%d ctrl=%d move=%d drawers=%d/%zu)",
+        g_hooks_installed ? 1 : 0, ok1 ? 1 : 0, ok2 ? 1 : 0, ok3 ? 1 : 0, model_ok,
+        std::size(kModelDrawerDrawOffs));
+}
+
+}  // namespace
+
 void game::after_init() {
     log("supertreasure: after_init");
+    install_high_fps_hooks();
 }
 
 void game::renderer_start() {

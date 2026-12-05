@@ -55,7 +55,7 @@ constexpr const wchar_t* kGameLanguageNames[] = {
     L"Nederlands", L"Русский", L"Simplified Chinese", L"Traditional Chinese",
     L"Português", L"Español (Latinoamérica)", L"Français (Canada)", L"English (UK)", L"Thai", L"Polski"};
 constexpr int kGameLanguageItemHeight = 20;
-constexpr int kFrameCaps[] = {30, 60, 90, 120, 144, 240};
+constexpr int kFrameCaps[] = {30, 60, 72, 80, 90, 120, 144, 240};
 
 struct Labels {
     const wchar_t* title;

@@ -790,8 +790,8 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
         else if (std::sscanf(line.c_str(), "hdr_highlight_saturation=%d", &value) == 1)
             state.hdr_highlight_saturation = std::clamp(value, 0, 300);
         else if (std::sscanf(line.c_str(), "frame_cap=%d", &value) == 1)
-            state.frame_cap = value == 30 || value == 60 || value == 90 || value == 120 || value == 144 ||
-                                      value == 240
+            state.frame_cap = value == 30 || value == 60 || value == 72 || value == 80 || value == 90 || value == 120 ||
+                                      value == 144 || value == 240
                                   ? value
                                   : 60;
         else if (std::sscanf(line.c_str(), "title_quit_button=%d", &value) == 1)

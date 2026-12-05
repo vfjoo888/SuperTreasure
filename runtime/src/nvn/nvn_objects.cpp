@@ -275,11 +275,15 @@ void BufferFinalize(CPU& c) { destroy(c.x[0]); }
 
 void BufferMap(CPU& c) {
     auto* b = get<Buffer>(c.x[0]);
+    static int miss = 0;
+    if (!b && c.x[0] && ++miss <= 5) log("nvn: BufferMap unknown %llx (lr %s)", (unsigned long long)c.x[0], describe(c.x[30]).c_str());
     c.x[0] = b ? b->memory : 0;
 }
 
 void BufferGetAddress(CPU& c) {
     auto* b = get<Buffer>(c.x[0]);
+    static int miss = 0;
+    if (!b && c.x[0] && ++miss <= 5) log("nvn: BufferGetAddress unknown %llx (lr %s)", (unsigned long long)c.x[0], describe(c.x[30]).c_str());
     c.x[0] = b ? b->gpu : 0;
 }
 
@@ -298,8 +302,15 @@ void BufferGetMemoryOffset(CPU& c) {
     c.x[0] = b ? b->offset : 0;
 }
 
-void BufferFlushMappedRange(CPU&) {}
-void BufferInvalidateMappedRange(CPU&) {}
+void BufferFlushMappedRange(CPU& c) {  // (NVNbuffer*, ptrdiff_t offset, size_t size)
+    if (auto* b = get<Buffer>(c.x[0]); b && b->memory && c.x[2])
+        static_buf_invalidate(b->memory + c.x[1], c.x[2]);
+}
+void BufferInvalidateMappedRange(CPU&) {
+    wait_submits_so_far(kWaitFinalize);
+    worker_finish();
+    gpu_wait(gpu_write_back_serial());
+}
 
 // ---- textures ---------------------------------------------------------------------------------------------------
 
@@ -452,13 +463,17 @@ void TextureInitialize(CPU& c) {  // NVNboolean (NVNtexture*, const NVNtextureBu
             nx::backtrace(c);
         }
     }
+    static std::atomic<uint64_t> g_next_tex_token{0};
+    uint64_t tok = kTexTokenBase | (++g_next_tex_token & 0x0FFFFFFFFFFFFFFFull);
+    st<uint64_t>(guest, kTexTokenMagic);
+    st<uint64_t>(guest + 8, tok);
     if (!old) {
         std::lock_guard lk(objects_lock());
-        note_replaced(guest);
-        keep_for_slots(guest);
-        hand_image_to_snapshots(guest);
-        pool_textures()[t.pool].insert(guest);
-        publish_locked(guest, std::move(fresh));
+        note_replaced(tok);
+        keep_for_slots(tok);
+        hand_image_to_snapshots(tok);
+        pool_textures()[t.pool].insert(tok);
+        publish_locked(tok, std::move(fresh));
     }
     c.x[0] = 1;
 }
@@ -519,8 +534,15 @@ void expire_kept() {
         auto o = objects().find(key);
         auto* t = o == objects().end() ? nullptr : dynamic_cast<Texture*>(o->second.get());
         // Never sampled: 250 ms (a course load finalizes thousands); sampled: 2 s after the last use.
-        uint64_t sampled = t ? t->last_sampled.load() : 0;
-        if (t && (sampled ? std::max(since, sampled) + 2'000'000'000ull : since + 250'000'000ull) > now) break;
+        uint64_t sampled = t ? t->last_sampled.load(std::memory_order_relaxed) : 0;
+        if (t && (sampled ? std::max(since, sampled) + 2'000'000'000ull : since + 250'000'000ull) > now) {
+            if (sampled > since) {
+                g_kept_order.pop_front();
+                g_kept_order.push_back({key, sampled});
+                continue;
+            }
+            break;
+        }
         g_kept_order.pop_front();
         if (!t) continue;
         g_registered.erase(key);
@@ -533,7 +555,9 @@ void expire_kept() {
 
 void TextureFinalize(CPU& c) {
     auto guard = reinit_guard();
-    uint64_t guest = c.x[0];
+    uint64_t orig_guest = c.x[0];
+    uint64_t guest = resolve_texture_key(orig_guest);
+    if (guest != orig_guest) st<uint64_t>(orig_guest, 0);
     if (std::getenv("NX_TRACE_SHADOW_MAP_LIFETIME"))
         if (auto* t = get<Texture>(guest); t && t->format == 0x32 && t->width == t->height && t->width >= 1360) {
             auto life = shadow_map_lives.find(guest);
@@ -558,6 +582,19 @@ void TextureFinalize(CPU& c) {
         for (auto& [pool, set] : pool_textures()) set.erase(guest);
         expire_kept();
         if (kept) return;
+        // On NVN hardware, SetRenderTargets / Copy / Clear bake the texture descriptor into the command stream at
+        // recording time, so a game may finalize the CPU NVNtexture before the command buffer is submitted (e.g.
+        // SM3DW's pipelined HDR target 1920x1080 RGBA16F). Keep finalized tokenized render targets alive until
+        // expire_kept() retires them after going unused.
+        if (!old && (guest & 0xF000000000000000ull) == kTexTokenBase) {
+            if (auto o = objects().find(guest); o != objects().end()) {
+                if (auto* t = dynamic_cast<Texture*>(o->second.get());
+                    t && t->render_target.load(std::memory_order_relaxed)) {
+                    g_kept_order.push_back({guest, plat::monotonic_ns()});
+                    return;
+                }
+            }
+        }
         if (!old) {  // in the same section (#55)
             if (auto o = objects().find(guest); o != objects().end()) defer_object(std::move(o->second)), objects().erase(o);
             return;
@@ -724,16 +761,17 @@ void DescriptorPoolFinalize(CPU& c) { destroy(c.x[0]); }
 void TexturePoolRegister(CPU& c) {
     // The view may pick levels or layers (a bloom chain samples one mip of its target) and override the swizzle
     // (a font atlas in R8 is registered with alpha = R).
+    uint64_t tex_key = resolve_texture_key(c.x[2]);
     ViewInfo v = read_view(c, c.x[3]);
     if (trace_textures()) {
-        auto* tt = get<Texture>(c.x[2]);
-        log("nvn: pool %llx id %#x = texture %llx (memory %llx %ux%u) view %llx: levels %u+%u layers %u+%u swizzle %08x "
+        auto* tt = get<Texture>(tex_key);
+        log("nvn: pool %llx id %#x = texture %llx (key %llx memory %llx %ux%u) view %llx: levels %u+%u layers %u+%u swizzle %08x "
             "format %#x", (unsigned long long)c.x[0], uint32_t(c.x[1]), (unsigned long long)c.x[2],
-            (unsigned long long)(tt ? tt->memory : 0), tt ? tt->width : 0, tt ? tt->height : 0, (unsigned long long)c.x[3],
+            (unsigned long long)tex_key, (unsigned long long)(tt ? tt->memory : 0), tt ? tt->width : 0, tt ? tt->height : 0, (unsigned long long)c.x[3],
             v.base_level, v.levels, v.min_layer, v.layers, v.swizzle, v.format);
     }
     if (v.swizzle)
-        if (auto* t = get<Texture>(c.x[2])) t->pool_swizzle = v.swizzle;
+        if (auto* t = get<Texture>(tex_key)) t->pool_swizzle = v.swizzle;
     if (auto* d = get<DescriptorPool>(c.x[0])) {
         std::lock_guard lk(objects_lock());
         uint32_t id = uint32_t(c.x[1]);
@@ -743,13 +781,13 @@ void TexturePoolRegister(CPU& c) {
         if (auto it = d->views.find(id); it != d->views.end()) before.has_view = true, before.view = it->second;
         note_pool_change(c.x[0], id, before);
         uint64_t old = before.texture;
-        d->textures[id] = c.x[2];
+        d->textures[id] = tex_key;
         if (auto s = d->snapshots.find(uint32_t(c.x[1])); s != d->snapshots.end()) drop_snapshot(s->second);
-        if (uint64_t snap = make_snapshot(c.x[2])) d->snapshots[uint32_t(c.x[1])] = snap;
-        auto& slots = g_registered[c.x[2]];  // re-registered every frame: keep each slot once
+        if (uint64_t snap = make_snapshot(tex_key)) d->snapshots[uint32_t(c.x[1])] = snap;
+        auto& slots = g_registered[tex_key];  // re-registered every frame: keep each slot once
         std::pair<uint64_t, uint32_t> slot{c.x[0], uint32_t(c.x[1])};
         if (std::find(slots.begin(), slots.end(), slot) == slots.end()) slots.push_back(slot);
-        if (old && old != c.x[2]) release_kept(old);
+        if (old && old != tex_key) release_kept(old);
         // A view setting only a base level, first layer or format counts too (it was dropped: level 0 sampled).
         if (v.base_level || v.levels || v.min_layer || v.layers || v.swizzle || v.format)
             d->views[uint32_t(c.x[1])] = v;
@@ -802,8 +840,19 @@ NX_HLE("nvnBufferGetMemoryPool", BufferGetMemoryPool);
 NX_HLE("nvnBufferGetMemoryOffset", BufferGetMemoryOffset);
 NX_HLE("nvnBufferFlushMappedRange", BufferFlushMappedRange);
 NX_HLE("nvnBufferInvalidateMappedRange", BufferInvalidateMappedRange);
+void TextureCompare(CPU& c) {  // NVNboolean (const NVNtexture*, const NVNtexture*)
+    auto* a = get<Texture>(c.x[0]);
+    auto* b = get<Texture>(c.x[1]);
+    if (!a || !b) { c.x[0] = (a == b) ? 1 : 0; return; }
+    c.x[0] = (a->memory == b->memory && a->target == b->target && a->format == b->format &&
+              a->width == b->width && a->height == b->height && a->depth == b->depth &&
+              a->levels == b->levels && a->samples == b->samples && a->flags == b->flags &&
+              a->stride == b->stride && std::memcmp(a->swizzle, b->swizzle, 4) == 0) ? 1 : 0;
+}
+
 NX_HLE("nvnTextureInitialize", TextureInitialize);
 NX_HLE("nvnTextureFinalize", TextureFinalize);
+NX_HLE("nvnTextureCompare", TextureCompare);
 NX_HLE("nvnTextureGetWidth", TextureGetWidth);
 NX_HLE("nvnTextureGetHeight", TextureGetHeight);
 NX_HLE("nvnTextureGetDepth", TextureGetDepth);

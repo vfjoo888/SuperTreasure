@@ -195,6 +195,46 @@ void pool_unregister(MemoryPool* pool);
 
 // ---- textures and windows ---------------------------------------------------------------------------------------
 
+// SM3DW (and agl) often initializes an NVNtexture or NVNsampler on the stack and memcpy's the POD struct into heap
+// storage (or reuses the same stack address for multiple objects). Stamping a magic + unique token into the guest
+// struct lets every copy resolve to its own object even after the stack temporary is overwritten.
+constexpr uint64_t kTexTokenMagic  = 0x4E564E5445585431ull;  // "NVNTEXT1"
+constexpr uint64_t kTexTokenBase   = 0xD000000000000000ull;
+constexpr uint64_t kSampTokenMagic = 0x4E564E53414D5031ull;  // "NVNSAMP1"
+constexpr uint64_t kSampTokenBase  = 0xC000000000000000ull;
+
+inline uint64_t resolve_texture_key(uint64_t guest) {
+    if (guest >= kModuleBase && guest < kKernelBase + kKernelSize && (guest & 7) == 0 &&
+        ld<uint64_t>(guest) == kTexTokenMagic) {
+        uint64_t tok = ld<uint64_t>(guest + 8);
+        if ((tok & 0xF000000000000000ull) == kTexTokenBase) return tok;
+    }
+    return guest;
+}
+
+inline uint64_t resolve_sampler_key(uint64_t guest) {
+    if (guest >= kModuleBase && guest < kKernelBase + kKernelSize && (guest & 7) == 0 &&
+        ld<uint64_t>(guest) == kSampTokenMagic) {
+        uint64_t tok = ld<uint64_t>(guest + 8);
+        if ((tok & 0xF000000000000000ull) == kSampTokenBase) return tok;
+    }
+    return guest;
+}
+
+inline uint64_t resolve_object_key(uint64_t guest) {
+    if (guest >= kModuleBase && guest < kKernelBase + kKernelSize && (guest & 7) == 0) {
+        uint64_t m = ld<uint64_t>(guest);
+        if (m == kTexTokenMagic) {
+            uint64_t tok = ld<uint64_t>(guest + 8);
+            if ((tok & 0xF000000000000000ull) == kTexTokenBase) return tok;
+        } else if (m == kSampTokenMagic) {
+            uint64_t tok = ld<uint64_t>(guest + 8);
+            if ((tok & 0xF000000000000000ull) == kSampTokenBase) return tok;
+        }
+    }
+    return guest;
+}
+
 struct GpuImage;  // the Vulkan side of a texture (nvn_vk.cpp)
 
 struct Texture : Object {
@@ -311,7 +351,7 @@ VkFormat vk_vertex_format(uint32_t format);
 
 struct Cmd {
     enum Op : uint8_t {
-        SetRenderTargets, ClearColor, ClearDepthStencil, SetViewport, SetScissor, CallList,
+        SetRenderTargets, ClearColor, ClearDepthStencil, ClearTexture, SetViewport, SetScissor, CallList,
         SetDepthRange, BindProgram, BindUniformBuffer, BindStorageBuffer, BindTexture, BindVertexBuffer,
         BindVertexAttribs, BindVertexStreams, BindBlendState, BindColorState, BindChannelMaskState,
         BindDepthStencilState, BindPolygonState, SetBlendColor, UpdateUniformBuffer, SetTexturePool, SetSamplerPool,

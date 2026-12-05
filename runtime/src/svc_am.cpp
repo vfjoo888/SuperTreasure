@@ -223,7 +223,7 @@ std::shared_ptr<Service> application_functions() {
     return svc("IApplicationFunctions", [](Service& s) {
         s.cmds[1] = [](IpcCtx& c) {  // PopLaunchParameter(kind): the preselected user, once
             static bool popped = false;
-            if (c.arg<uint32_t>(0) != 2 || popped) return 0x2A80u;
+            if (c.arg<uint32_t>(0) != 2 || popped) return 0x0480u;
             popped = true;
             c.push_object(preselected_user_storage());
             return 0u;

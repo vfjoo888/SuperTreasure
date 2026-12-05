@@ -429,6 +429,8 @@ void SendVibrationValue(CPU& c) {  // (const VibrationDeviceHandle&, const Vibra
 // while the game plays. Every other command answers as the generic stub did (success, no output).
 ServiceRegistrar r_hid("hid", [] {
     auto s = std::make_shared<Service>("hid");
+    s->cmds[80] = [](IpcCtx&) { return 0u; };
+    s->cmds[82] = [](IpcCtx&) { return 0u; };
     s->cmds[206] = [](IpcCtx& c) {
         Buffer handles = c.in_buf(0), values = c.in_buf(1);
         uint64_t n = std::min(handles.size / 4, values.size / 16);

@@ -106,6 +106,7 @@ bool written_indirect(VkCommandBuffer cb, const uint8_t* p);  // vkCmdDispatchIn
 // A draw's vertex buffers (the streams `vs` reads) and index buffer; false: its indices are not in guest memory.
 struct DrawInputs {
     Upload vertex[15], index;
+    uint64_t vertex_size[15] = {};
     uint32_t used = 0;  // bit s: stream s
     VkIndexType index_type = VK_INDEX_TYPE_UINT16;
 };

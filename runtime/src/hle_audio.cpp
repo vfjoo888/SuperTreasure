@@ -297,8 +297,17 @@ void render_block_done(void* ctx) {
 }
 
 void capture_device_sink(uint64_t proc) {  // proc: nn::audio::dsp::CommandListProcessor after Process
+    static const uint32_t rate_off = []() -> uint32_t {
+        if (uint64_t fn = find_symbol("_ZNK2nn5audio3dsp20CommandListProcessor19GetTargetSampleRateEv")) {
+            uint32_t insn = ld<uint32_t>(fn);
+            if ((insn & 0xffc003ffu) == 0xb9400000u) return ((insn >> 10) & 0xfffu) * 4;
+        }
+        return 0x28;
+    }();
+    const uint8_t downmix_id = rate_off == 0x24 ? 14 : kCmdDownMix6chTo2ch;
+    const uint8_t sink_id = rate_off == 0x24 ? 16 : kCmdDeviceSink;
     uint64_t cmd = ld<uint64_t>(proc) + 0x20;  // the list header, then the commands (+8 is the cursor: at the end)
-    uint32_t count = ld<uint32_t>(proc + 0x1c), samples = ld<uint32_t>(proc + 0x20), rate = ld<uint32_t>(proc + 0x28);
+    uint32_t count = ld<uint32_t>(proc + 0x1c), samples = ld<uint32_t>(proc + 0x20), rate = ld<uint32_t>(proc + rate_off);
     uint32_t frames = rate == 48000 ? samples : kFrame;  // other rates: the upsampler's 48 kHz buffers
     bool downmixed = false;
     const int out_ch = g_device_channels.load(std::memory_order_relaxed);
@@ -307,8 +316,8 @@ void capture_device_sink(uint64_t proc) {  // proc: nn::audio::dsp::CommandListP
     for (uint32_t i = 0; i < count && ld<uint32_t>(cmd) == 0xcafebabe; i++, cmd += ld<int16_t>(cmd + 6)) {
         if (!ld<uint8_t>(cmd + 4)) continue;
         uint8_t id = ld<uint8_t>(cmd + 5);
-        if (id == kCmdDownMix6chTo2ch) downmixed = true;
-        if (id != kCmdDeviceSink) continue;
+        if (id == downmix_id) downmixed = true;
+        if (id != sink_id) continue;
         uint64_t buffers = ld<uint64_t>(cmd + 0x128);
         uint32_t inputs = ld<uint32_t>(cmd + 0x130);
         static bool once = false;
@@ -475,6 +484,7 @@ void render_submit() {
 void audio_render_thread(CPU& c) {
     plat::set_thread_name("audio");
     log("audio: render thread running");
+    device_open();
     uint64_t next = plat::monotonic_ns();
     for (;;) {
         if (plat::paused()) {

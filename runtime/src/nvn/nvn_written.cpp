@@ -232,6 +232,7 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
         PoolSlice slice{};
         const uint8_t* p = r.address ? guest_bytes_pool(r.address, &slice) : nullptr;
         uint64_t size = p ? std::min<uint64_t>(r.size, 64ull << 20) : 0;
+        in.vertex_size[s] = size;
         uint64_t padded = std::max<uint64_t>((size + 15) & ~15ull, 16);
         if (!written_read(cb, p, size, padded, 16, in.vertex[s]) &&
             !static_buf_upload(cb, p, size, padded, 16, slice, in.vertex[s]))

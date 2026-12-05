@@ -178,6 +178,7 @@ struct Bound {
     VkPipeline pipeline = VK_NULL_HANDLE;
     uint32_t vertex_set = 0;  // bit s: binding s holds vertex[s]
     Upload vertex[16];
+    VkDeviceSize vertex_size[16] = {};
     bool has_index = false, has_dynamic = false;
     Upload index;
     VkIndexType index_type = VK_INDEX_TYPE_UINT16;
@@ -193,15 +194,21 @@ uint64_t g_state_set = 0, g_state_kept = 0;  // state commands recorded and left
 template <typename T>
 bool same_bytes(const T& a, const T& b) { return std::memcmp(&a, &b, sizeof(T)) == 0; }
 
-void bind_vertex(VkCommandBuffer cb, uint32_t binding, const Upload& u) {
+void bind_vertex(VkCommandBuffer cb, uint32_t binding, const Upload& u, VkDeviceSize size) {
     Upload& now = g_bound.vertex[binding];
-    if ((g_bound.vertex_set >> binding & 1) && now.buffer == u.buffer && now.offset == u.offset) {
+    if ((g_bound.vertex_set >> binding & 1) && now.buffer == u.buffer && now.offset == u.offset &&
+        g_bound.vertex_size[binding] == size) {
         g_state_kept++;
         return;
     }
     VkDeviceSize off = u.offset;
-    p_vkCmdBindVertexBuffers(cb, binding, 1, &u.buffer, &off);
-    now = u, g_bound.vertex_set |= 1u << binding, g_state_set++;
+    // Pass the bound range size (Vulkan 1.3) so out-of-bounds vertex fetches (e.g. DrawArrays count exceeding
+    // the NVN vertex buffer range) clamp to 0 instead of reading adjacent stale data in the 16 MB upload ring.
+    if (p_vkCmdBindVertexBuffers2)
+        p_vkCmdBindVertexBuffers2(cb, binding, 1, &u.buffer, &off, &size, nullptr);
+    else
+        p_vkCmdBindVertexBuffers(cb, binding, 1, &u.buffer, &off);
+    now = u, g_bound.vertex_size[binding] = size, g_bound.vertex_set |= 1u << binding, g_state_set++;
 }
 
 // Viewport, scissor, blend constants and the rasterizer's dynamic state (every pipeline declares them dynamic).
@@ -295,11 +302,13 @@ void begin_rendering(VkCommandBuffer cb, const Targets& t) {
     g_pass_images[8] = dimg;
     if (dimg && dimg->aspect != VK_IMAGE_ASPECT_COLOR_BIT) {
         if (dimg->layout == VK_IMAGE_LAYOUT_UNDEFINED && !load_undefined) fresh |= 1u << 8;
-        transition(cb, *dimg, VK_IMAGE_LAYOUT_GENERAL);
+        const bool shadow_opt = !render_pass_objects() && t.color_count == 0 && dimg->aspect == VK_IMAGE_ASPECT_DEPTH_BIT;
+        const VkImageLayout dlayout = shadow_opt ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
+        transition(cb, *dimg, dlayout);
         dimg->rendered = true;
         uint32_t level = std::min<uint32_t>(t.views.level[8], dimg->levels - 1);
         depth.imageView = attachment_view(*dimg, level, t.views.layer[8]);
-        depth.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        depth.imageLayout = dlayout;
         depth.loadOp = fresh >> 8 & 1 ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
         depth.clearValue.depthStencil = {1.0f, 0};  // far (a fresh depth buffer; the course passes test LESS)
         depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -1088,8 +1097,8 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
 
     // The vertex buffers resolved above, plus the zero stream (binding 15).
     for (uint32_t s = 0; s < 15; s++)
-        if (in.used >> s & 1) bind_vertex(cb, s, in.vertex[s]);
-    bind_vertex(cb, 15, zero_stream());
+        if (in.used >> s & 1) bind_vertex(cb, s, in.vertex[s], in.vertex_size[s]);
+    bind_vertex(cb, 15, zero_stream(), 64);
 
     GpuImage* viewport_image = tt.color_count && tt.colors[0] ? g_pass_images[0] : g_pass_images[8];
     const float scale = viewport_image ? viewport_image->render_scale : 1.0f;

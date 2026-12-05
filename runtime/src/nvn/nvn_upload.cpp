@@ -410,8 +410,21 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img) {
         p_vkCmdCopyBufferToImage(cb, u.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
         return;
     }
-    auto levels = deswizzle_texture(reinterpret_cast<const uint8_t*>(t.memory), t.storage_size, img.width,
-                                    img.height, layers, img.levels, bw, bh, bytes, linear, t.block_height_gobs);
+    std::vector<LinearLevel> levels;
+    if ((t.target == 0 || t.target == 3) && img.levels == 1 && !decode && !astc_decoded(t.format)) {
+        const uint64_t row_bytes = uint64_t((img.width + bw - 1) / bw) * bytes;
+        const uint64_t total_bytes = row_bytes * layers;
+        if (total_bytes <= t.storage_size) {
+            const uint8_t* src = reinterpret_cast<const uint8_t*>(t.memory);
+            linear.assign(src, src + total_bytes);
+            levels.push_back({img.width, img.height, (img.width + bw - 1) / bw, (img.height + bh - 1) / bh, 1, 0, 0,
+                              uint32_t(row_bytes)});
+        }
+    }
+    if (levels.empty()) {
+        levels = deswizzle_texture(reinterpret_cast<const uint8_t*>(t.memory), t.storage_size, img.width, img.height,
+                                   layers, img.levels, bw, bh, bytes, linear, t.block_height_gobs);
+    }
     if (levels.empty()) {
         log("nvn/vk: texture %ux%u format %#x: could not untile (%llu bytes)", img.width, img.height, t.format,
             (unsigned long long)t.storage_size);

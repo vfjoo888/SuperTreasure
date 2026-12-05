@@ -1271,7 +1271,7 @@ void apply_texel_writes(VkCommandBuffer cb, Texture& t, GpuImage& img) {
     // On an RX 9070 XT it did in some sessions, at random: Wonder's 4x4 constant textures read black, the world-map
     // grass drew dark and shadows showed acne (vfjoo888/SuperWonders#123). NX_TEXEL_WRITE_NO_BARRIER=1: as before.
     static const bool no_barrier = std::getenv("NX_TEXEL_WRITE_NO_BARRIER") != nullptr;
-    if (img.layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL && !no_barrier) {
+    auto transfer_write_barrier = [&] {
         VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -1281,11 +1281,17 @@ void apply_texel_writes(VkCommandBuffer cb, Texture& t, GpuImage& img) {
         b.subresourceRange = {img.aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
         p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
                                nullptr, 1, &b);
-    }
+    };
+    if (img.layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL && !no_barrier) transfer_write_barrier();
     transition(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     bool is3d = img.view_type == VK_IMAGE_VIEW_TYPE_3D;
+    bool wrote_any = false;
     for (const auto& w : writes) {
         if (w.level >= img.levels) continue;
+        // Back-to-back vkCmdCopyBufferToImage calls to the same image are unordered in Vulkan; without a
+        // TRANSFER_WRITE -> TRANSFER_WRITE barrier between them, AMD RDNA4 (RX 9070 XT) interleaves writes in
+        // 32-128 byte chunks (e.g. mixing zero/ramp/curve WriteTexels calls into 64x1 R32_FLOAT Fresnel LUTs).
+        if (wrote_any && !no_barrier) transfer_write_barrier();
         Upload u = upload(w.data.data(), w.data.size(), 16);
         VkBufferImageCopy r{};
         r.bufferOffset = u.offset;
@@ -1296,6 +1302,7 @@ void apply_texel_writes(VkCommandBuffer cb, Texture& t, GpuImage& img) {
         r.imageOffset = {int32_t(w.x), int32_t(w.y), is3d ? int32_t(w.z) : 0};
         r.imageExtent = {w.w, w.h, is3d ? w.d : 1};
         p_vkCmdCopyBufferToImage(cb, u.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
+        wrote_any = true;
     }
     if (back != VK_IMAGE_LAYOUT_UNDEFINED) transition(cb, img, back);
 }
@@ -1313,8 +1320,12 @@ bool sampled_ready(uint64_t texture) {
     if (t->dirty && !t->image->rendered) return g_not_ready[1]++, false;
     if (t->has_writes.load(std::memory_order_acquire)) return g_not_ready[2]++, false;  // no lock (nvn.h)
     const GpuImage& img = *t->image;
-    bool ok = img.rendered ? img.layout == VK_IMAGE_LAYOUT_GENERAL
-                           : img.uploaded && img.layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    const VkImageLayout want = img.rendered
+                                   ? (!render_pass_objects() && img.aspect == VK_IMAGE_ASPECT_DEPTH_BIT
+                                          ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                          : VK_IMAGE_LAYOUT_GENERAL)
+                                   : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    bool ok = img.rendered ? img.layout == want : img.uploaded && img.layout == want;
     if (!ok) g_not_ready[img.rendered ? 3 : !img.uploaded ? 4 : 5]++;
     return ok;
 }
@@ -1399,7 +1410,11 @@ VkImageView sampled_view(VkCommandBuffer cb, uint64_t texture, const ImageShape&
     // its D32 twin (nvn_compare_twin.cpp).
     if (shape.depth && compare_twin_wanted(*img))
         if (VkImageView twin = compare_twin_view(cb, *img, view_type(shape))) return twin;
-    *layout = img->rendered ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    *layout = img->rendered
+                  ? (!render_pass_objects() && img->aspect == VK_IMAGE_ASPECT_DEPTH_BIT
+                         ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                         : VK_IMAGE_LAYOUT_GENERAL)
+                  : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     transition(cb, *img, *layout);
     // The swizzle belongs to the texture (its builder, or its pool view), not to the image: an image may be shared
     // with or inherited from another texture over the same memory (#36, #42), whose swizzle differs. With the

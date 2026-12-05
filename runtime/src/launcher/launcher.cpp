@@ -2745,11 +2745,13 @@ bool wanted(const std::vector<std::string>& args, bool& config_mode) {
     if (length && length < path.size()) {
         path.resize(length);
         const auto name = fs::path(path).filename().wstring();
-        if (_wcsicmp(name.c_str(), L"wonder.exe") == 0 && !config_mode) return false;
+        if (_wcsicmp(name.c_str(), L"SuperTreasure.exe") == 0 && !config_mode) return false;
     }
 #else
     const fs::path self = self_exe_path();
-    if (!self.empty() && self.filename() == "wonder" && !config_mode && file(self.parent_path() / "wonder-launcher"))
+    if (!self.empty() && (self.filename() == "SuperTreasure" || self.filename() == "supertreasure") &&
+        !config_mode &&
+        (file(self.parent_path() / "SuperTreasure-launcher") || file(self.parent_path() / "supertreasure-launcher")))
         return false;
 #endif
     auto env_on = [](const char* n) {
@@ -2802,28 +2804,14 @@ void run() {
         const DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
         if ((!headless || !*headless || std::strcmp(headless, "0") == 0) && length && length < path.size()) {
             path.resize(length);
-            if (_wcsicmp(fs::path(path).filename().c_str(), L"wonder.exe") == 0) {
+            if (_wcsicmp(fs::path(path).filename().c_str(), L"SuperTreasure.exe") == 0) {
                 const Status status = check_status(find_kit());
                 overlay::set_game_version(status.installed_version);
                 if (status.ready != Ready::Yes) {
                     log("game: cannot start: %s", status.why.c_str());
                     const std::string message = status.why +
-                        "\n\nOpen wonder-launcher.exe, select your game files and complete Set up game files.";
-                    MessageBoxA(nullptr, message.c_str(), "SuperWonders - Game setup required", MB_OK | MB_ICONINFORMATION);
-                    plat::exit_process(1);
-                }
-                if (overlay::game_language() >= 16 && status.installed_version != "1.2.1") {
-                    const LangWarningText& t = kLangWarningText[std::clamp(overlay::menu_language(), 0, 12)];
-                    const char* ver = status.installed_version.empty() ? "unknown" : status.installed_version.c_str();
-                    char body[512];
-                    std::snprintf(body, sizeof body, t.body_fmt, ver);
-                    auto to_wide = [](const char* s) {
-                        int wn = MultiByteToWideChar(CP_UTF8, 0, s, -1, nullptr, 0);
-                        std::wstring out(size_t(std::max(1, wn)) - 1, L'\0');
-                        MultiByteToWideChar(CP_UTF8, 0, s, -1, out.data(), wn);
-                        return out;
-                    };
-                    MessageBoxW(nullptr, to_wide(body).c_str(), to_wide(t.title).c_str(), MB_OK | MB_ICONWARNING);
+                        "\n\nOpen SuperTreasure-launcher.exe, select your game files and complete Set up game files.";
+                    MessageBoxA(nullptr, message.c_str(), "SuperTreasure - Game setup required", MB_OK | MB_ICONINFORMATION);
                     plat::exit_process(1);
                 }
             }
@@ -2832,24 +2820,17 @@ void run() {
         const char* headless = std::getenv("NX_HEADLESS");
         const fs::path self = self_exe_path();
         if ((!headless || !*headless || std::strcmp(headless, "0") == 0) && !self.empty() &&
-            self.filename() == "wonder" && file(self.parent_path() / "wonder-launcher")) {
+            (self.filename() == "SuperTreasure" || self.filename() == "supertreasure") &&
+            (file(self.parent_path() / "SuperTreasure-launcher") || file(self.parent_path() / "supertreasure-launcher"))) {
             const Status status = check_status(find_kit());
             overlay::set_game_version(status.installed_version);
             if (status.ready != Ready::Yes) {
                 log("game: cannot start: %s", status.why.c_str());
                 std::fprintf(
                     stderr,
-                    "SuperWonders - Game setup required\n%s\n\nOpen wonder-launcher, select your game files and "
+                    "SuperTreasure - Game setup required\n%s\n\nOpen SuperTreasure-launcher, select your game files and "
                     "complete Set up game files.\n",
                     status.why.c_str());
-                plat::exit_process(1);
-            }
-            if (overlay::game_language() >= 16 && status.installed_version != "1.2.1") {
-                const LangWarningText& t = kLangWarningText[std::clamp(overlay::menu_language(), 0, 12)];
-                const char* ver = status.installed_version.empty() ? "unknown" : status.installed_version.c_str();
-                char body[512];
-                std::snprintf(body, sizeof body, t.body_fmt, ver);
-                std::fprintf(stderr, "%s\n%s\n", t.title, body);
                 plat::exit_process(1);
             }
         }
@@ -2927,23 +2908,18 @@ void run() {
         if (g->play && !g->job.running) {
             refresh_status();
             if (g->status.ready == Ready::Yes) {
-                if (overlay::game_language() >= 16 && g->status.installed_version != "1.2.1") {
-                    g->play = false;
-                    g->open_lang_warning = true;
-                    continue;
-                }
 #if defined(_WIN32)
                 std::wstring self(32768, L'\0');
                 DWORD n = GetModuleFileNameW(nullptr, self.data(), DWORD(self.size()));
                 if (n && n < self.size()) {
                     self.resize(n);
-                    if (_wcsicmp(fs::path(self).filename().c_str(), L"wonder-launcher.exe") == 0) {
+                    if (_wcsicmp(fs::path(self).filename().c_str(), L"SuperTreasure-launcher.exe") == 0) {
                         const std::string root_utf8 = plat::data_root();
                         int wn = MultiByteToWideChar(CP_UTF8, 0, root_utf8.c_str(), -1, nullptr, 0);
                         std::wstring root_w(size_t(std::max(1, wn)) - 1, L'\0');
                         MultiByteToWideChar(CP_UTF8, 0, root_utf8.c_str(), -1, root_w.data(), wn);
                         SetEnvironmentVariableW(L"NX_DATA_ROOT", root_w.c_str());
-                        const std::wstring game = (fs::path(self).parent_path() / L"wonder.exe").wstring();
+                        const std::wstring game = (fs::path(self).parent_path() / L"SuperTreasure.exe").wstring();
                         std::wstring command = L"\"" + game + L"\" --play";
                         STARTUPINFOW si{};
                         si.cb = sizeof(si);
@@ -2953,25 +2929,25 @@ void run() {
                             CloseHandle(pi.hProcess);
                             plat::exit_process(0);
                         }
-                        log("launcher: could not start wonder.exe (Windows error %lu)", GetLastError());
-                        ui::notify("Could not start wonder.exe. Check that it is in the same folder as the launcher.");
+                        log("launcher: could not start SuperTreasure.exe (Windows error %lu)", GetLastError());
+                        ui::notify("Could not start SuperTreasure.exe. Check that it is in the same folder as the launcher.");
                         g->play = false;
                         continue;
                     }
                 }
 #else
                 const fs::path self = self_exe_path();
-                if (!self.empty() && self.filename() == "wonder-launcher") {
-                    const fs::path game = self.parent_path() / "wonder";
+                if (!self.empty() && (self.filename() == "SuperTreasure-launcher" || self.filename() == "supertreasure-launcher")) {
+                    const fs::path game = self.parent_path() / (self.filename() == "SuperTreasure-launcher" ? "SuperTreasure" : "supertreasure");
                     if (file(game)) {
                         setenv("NX_DATA_ROOT", plat::data_root().c_str(), 1);
                         const std::string game_s = str(game);
-                        char arg0[] = "wonder";
+                        char arg0[] = "SuperTreasure";
                         char arg1[] = "--play";
                         char* argv[] = {arg0, arg1, nullptr};
                         execv(game_s.c_str(), argv);
-                        log("launcher: could not start wonder (errno %d)", errno);
-                        ui::notify("Could not start wonder. Check that it is in the same folder as the launcher.");
+                        log("launcher: could not start SuperTreasure (errno %d)", errno);
+                        ui::notify("Could not start SuperTreasure. Check that it is in the same folder as the launcher.");
                         g->play = false;
                         continue;
                     }

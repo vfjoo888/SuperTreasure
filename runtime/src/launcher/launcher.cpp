@@ -76,7 +76,7 @@ std::string read_line(const fs::path& p, const char* key) {  // "key value" line
 
 // ---- launcher.ini: what the player picked (in the data root, plus user-level fallback across updates) ----
 struct Config {
-    std::string exefs, romfs;
+    std::string exefs, romfs, dlc;
     int romfs_copy = 1;  // 1 copy the RomFS into the data root (the default, as Savage Wind does), 0 use it in place
 };
 
@@ -120,6 +120,7 @@ StoredLauncherIni read_ini_file(const fs::path& path) {
         std::string k = line.substr(0, eq), v = line.substr(eq + 1);
         if (k == "exefs") out.cfg.exefs = v;
         else if (k == "romfs") out.cfg.romfs = v;
+        else if (k == "dlc") out.cfg.dlc = v;
         else if (k == "romfs_copy") out.cfg.romfs_copy = v != "0";
         else if (k == "output") out.output = v;
     }
@@ -141,9 +142,10 @@ void save_user_config(const Config& c, const std::string* output_override = null
                                           : (plat::data_root() != plat::default_data_root() ? plat::data_root() : prev.output);
     const std::string exefs = !c.exefs.empty() ? c.exefs : prev.cfg.exefs;
     const std::string romfs = !c.romfs.empty() ? c.romfs : prev.cfg.romfs;
+    const std::string dlc = !c.dlc.empty() ? c.dlc : prev.cfg.dlc;
     std::ofstream f(up, std::ios::trunc);
     if (!f) return;
-    f << "exefs=" << exefs << "\nromfs=" << romfs << "\nromfs_copy=" << c.romfs_copy
+    f << "exefs=" << exefs << "\nromfs=" << romfs << "\ndlc=" << dlc << "\nromfs_copy=" << c.romfs_copy
       << "\noutput=" << out_dir << "\n";
 }
 
@@ -154,6 +156,7 @@ Config load_config() {
     if (user.exists) {
         if (c.exefs.empty() && dir_exists(user.cfg.exefs)) c.exefs = user.cfg.exefs;
         if (c.romfs.empty() && dir_exists(user.cfg.romfs)) c.romfs = user.cfg.romfs;
+        if (c.dlc.empty() && dir_exists(user.cfg.dlc)) c.dlc = user.cfg.dlc;
         if (!local.exists) c.romfs_copy = user.cfg.romfs_copy;
     }
     return c;
@@ -162,7 +165,7 @@ Config load_config() {
 void save_config(const Config& c) {
     plat::make_dirs(plat::data_root());
     std::ofstream f(config_path(), std::ios::trunc);
-    f << "exefs=" << c.exefs << "\nromfs=" << c.romfs << "\nromfs_copy=" << c.romfs_copy << "\n";
+    f << "exefs=" << c.exefs << "\nromfs=" << c.romfs << "\ndlc=" << c.dlc << "\nromfs_copy=" << c.romfs_copy << "\n";
     save_user_config(c);
 }
 
@@ -575,10 +578,17 @@ struct State {
     bool config_mode = false;
     Job job;
     std::mutex pick_lock;
-    std::string picked_exefs, picked_romfs, picked_output;  // from the folder picker's thread
+    std::string picked_exefs, picked_romfs, picked_output, picked_dlc;  // from the folder picker's thread
     ExefsInfo exefs_info;
     RomfsInfo romfs_info;
     PairInfo pair_info;
+    struct DlcScanResult {
+        fs::path special_episode_dir;
+        fs::path shifty_shrine_dir;
+        bool any() const { return !special_episode_dir.empty() || !shifty_shrine_dir.empty(); }
+        int count() const { return int(!special_episode_dir.empty()) + int(!shifty_shrine_dir.empty()); }
+    };
+    DlcScanResult dlc_info;
     uint64_t shown_ns = 0;
     std::string note;  // a line under the status (an error of the folder picker, a finished setup...)
     bool demo_progress = false;  // NX_LAUNCHER_TOUR's last step: the setup card, not running anything
@@ -599,13 +609,106 @@ struct State {
     ExefsInfo browse_exefs_info;
     RomfsInfo browse_romfs_info;
     OutputInfo browse_output_info;
+    DlcScanResult browse_dlc_info;
 };
 State* g = nullptr;
+
+template <typename Pred>
+fs::path find_subdir_matching(const fs::path& root, int max_depth, Pred&& pred) {
+    std::error_code ec;
+    if (root.empty() || !fs::is_directory(root, ec)) return {};
+    std::vector<std::pair<fs::path, int>> q{{root, 0}};
+    size_t visited = 0;
+    for (size_t i = 0; i < q.size() && visited < 600; ++i) {
+        const auto [cur, depth] = q[i];
+        ++visited;
+        if (pred(cur)) return cur;
+        if (depth >= max_depth) continue;
+        for (auto it = fs::directory_iterator(cur, fs::directory_options::skip_permission_denied, ec);
+             !ec && it != fs::directory_iterator(); it.increment(ec)) {
+            std::error_code e2;
+            if (it->is_directory(e2)) q.push_back({it->path(), depth + 1});
+        }
+    }
+    return {};
+}
+
+std::string resolve_exefs_dir(const std::string& path) {
+    const fs::path p = find_subdir_matching(u8(path), 3, [](const fs::path& d) {
+        std::error_code ec;
+        return fs::is_regular_file(d / "main", ec) && fs::is_regular_file(d / "sdk", ec);
+    });
+    return p.empty() ? path : str(p);
+}
+
+std::string resolve_romfs_dir(const std::string& path) {
+    const fs::path p = find_subdir_matching(u8(path), 3, [](const fs::path& d) {
+        std::error_code ec;
+        return fs::is_directory(d / "ShaderData", ec) || fs::is_directory(d / "StageData", ec) ||
+               fs::is_directory(d / "Shader", ec);
+    });
+    return p.empty() ? path : str(p);
+}
+
+State::DlcScanResult scan_dlc_folder(const fs::path& root) {
+    State::DlcScanResult res;
+    std::error_code ec;
+    if (root.empty() || !fs::is_directory(root, ec)) return res;
+    std::vector<std::pair<fs::path, int>> q{{root, 0}};
+    size_t visited = 0;
+    for (size_t i = 0; i < q.size() && visited < 600; ++i) {
+        const auto [cur, depth] = q[i];
+        ++visited;
+        const bool has_stage = fs::is_directory(cur / "StageData", ec);
+        const bool has_obj = fs::is_directory(cur / "ObjectData", ec);
+        const bool has_data_szs = fs::is_regular_file(cur / "data.szs", ec);
+        if (has_stage && has_obj && res.special_episode_dir.empty()) {
+            res.special_episode_dir = cur;
+        } else if (has_data_szs && !has_stage && res.shifty_shrine_dir.empty()) {
+            res.shifty_shrine_dir = cur;
+        }
+        if (!res.special_episode_dir.empty() && !res.shifty_shrine_dir.empty()) break;
+        if (depth >= 3) continue;
+        for (auto it = fs::directory_iterator(cur, fs::directory_options::skip_permission_denied, ec);
+             !ec && it != fs::directory_iterator(); it.increment(ec)) {
+            std::error_code e2;
+            if (it->is_directory(e2)) q.push_back({it->path(), depth + 1});
+        }
+    }
+    return res;
+}
+
+std::string dlc_summary(const State::DlcScanResult& r, bool is_it) {
+    const bool ep = !r.special_episode_dir.empty();
+    const bool sh = !r.shifty_shrine_dir.empty();
+    if (ep && sh) return is_it ? "2/2 DLC trovati: Special Episode + Shifty Shrine" : "2/2 DLCs found: Special Episode + Shifty Shrine";
+    if (ep) return is_it ? "1/2 DLC trovati: Special Episode (Shifty Shrine mancante)" : "1/2 DLCs found: Special Episode (Shifty Shrine missing)";
+    if (sh) return is_it ? "1/2 DLC trovati: Shifty Shrine (Special Episode mancante)" : "1/2 DLCs found: Shifty Shrine (Special Episode missing)";
+    return is_it ? "Nessun DLC di Captain Toad trovato in questa cartella." : "No Captain Toad DLCs found in this folder.";
+}
+
+void install_dlcs_to_data_root(const State::DlcScanResult& r) {
+    if (!r.any()) return;
+    const fs::path aoc_root = u8(plat::data_root()) / "extract" / "aoc";
+    std::error_code ec;
+    auto sync_one = [&](const fs::path& src, const char* slot) {
+        if (src.empty()) return;
+        const fs::path dst = aoc_root / slot;
+        fs::create_directories(dst, ec);
+        fs::copy(src, dst, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+        if (!ec) log("launcher: installed DLC slot %s from %s", slot, str(src).c_str());
+        else log("launcher: failed to install DLC slot %s (%s)", slot, ec.message().c_str());
+    };
+    sync_one(r.special_episode_dir, "1");
+    sync_one(r.shifty_shrine_dir, "2");
+}
 
 void refresh_input_versions() {
     g->exefs_info = inspect_exefs(u8(g->config.exefs));
     g->romfs_info = inspect_romfs(u8(g->config.romfs));
     g->pair_info = evaluate_pair(g->exefs_info, g->romfs_info);
+    g->dlc_info = !g->config.dlc.empty() ? scan_dlc_folder(u8(g->config.dlc))
+                                         : scan_dlc_folder(u8(plat::data_root()) / "extract" / "aoc");
 }
 
 void refresh_status() {
@@ -876,7 +979,10 @@ std::string home_folder() {
 }
 
 void browse_open(int which) {
-    const std::string& now = which == 1 ? g->config.exefs : which == 2 ? g->config.romfs : plat::data_root();
+    const std::string& now = which == 1   ? g->config.exefs
+                             : which == 2 ? g->config.romfs
+                             : which == 4 ? g->config.dlc
+                                          : plat::data_root();
     const std::string& sibling = which == 1 ? g->config.romfs : which == 2 ? g->config.exefs : std::string{};
     std::error_code ec;
     std::string start = !now.empty() && fs::is_directory(u8(now), ec)
@@ -887,7 +993,7 @@ void browse_open(int which) {
     g->browse = which, g->browse_dir = start, g->browse_listed = "\x01", g->browse_inspected = "\x01";
     rows::focus_first();
     log("launcher: folder browser for the %s, from %s",
-        which == 1 ? "ExeFS" : which == 2 ? "RomFS" : "Output", start.c_str());
+        which == 1 ? "ExeFS" : which == 2 ? "RomFS" : which == 4 ? "DLCs" : "Output", start.c_str());
 }
 
 void browse_close() {
@@ -934,31 +1040,43 @@ void page_browse() {
     const bool exefs = mode == 1;
     const bool romfs = mode == 2;
     const bool output = mode == 3;
+    const bool dlc = mode == 4;
+    const bool is_it = std::string_view(lt(LtGameFiles)) == "File di gioco";
     const std::string& dir = g->browse_dir;
+    const std::string resolved_dir = exefs ? resolve_exefs_dir(dir) : romfs ? resolve_romfs_dir(dir) : dir;
     if (g->browse_inspected != dir) {
         g->browse_inspected = dir;
-        if (exefs) g->browse_exefs_info = dir.empty() ? ExefsInfo{} : inspect_exefs(u8(dir));
-        else if (romfs) g->browse_romfs_info = dir.empty() ? RomfsInfo{} : inspect_romfs(u8(dir));
+        if (exefs) g->browse_exefs_info = resolved_dir.empty() ? ExefsInfo{} : inspect_exefs(u8(resolved_dir));
+        else if (romfs) g->browse_romfs_info = resolved_dir.empty() ? RomfsInfo{} : inspect_romfs(u8(resolved_dir));
         else if (output) g->browse_output_info = dir.empty() ? OutputInfo{} : inspect_output_dir(u8(dir), NX_GAMELIB_FILE);
+        else if (dlc) g->browse_dlc_info = dir.empty() ? State::DlcScanResult{} : scan_dlc_folder(u8(dir));
     }
     rows::begin("##browse", ImGui::GetContentRegionAvail().y);
-    rows::section(exefs ? lt(LtChooseExeFS) : romfs ? lt(LtChooseRomFS) : lt(LtChooseOutput));
+    rows::section(exefs    ? lt(LtChooseExeFS)
+                  : romfs  ? lt(LtChooseRomFS)
+                  : dlc    ? (is_it ? "Scegli la cartella dei DLC" : "Choose your DLCs folder")
+                           : lt(LtChooseOutput));
     std::error_code ec;
-    const bool ok = exefs   ? (folder_has(dir, "main") && folder_has(dir, "sdk"))
-                    : romfs ? folder_has(dir, "Shader")
+    const bool ok = exefs   ? (folder_has(resolved_dir, "main") && folder_has(resolved_dir, "sdk"))
+                    : romfs ? (folder_has(resolved_dir, "ShaderData") || folder_has(resolved_dir, "StageData") ||
+                               folder_has(resolved_dir, "Shader"))
                             : (!dir.empty() && fs::is_directory(u8(dir), ec));
     const std::string where = dir.empty() ? std::string("This PC") : fit_path(dir, lt(LtUseFolder));
     std::string use_desc;
     if (!ok) {
-        use_desc = exefs   ? "Not an ExeFS folder: it has no main and sdk."
-                   : romfs ? "Not a RomFS folder: it has no Shader folder."
+        use_desc = exefs   ? "Not an ExeFS folder: no main and sdk found (even in subfolders)."
+                   : romfs ? "Not a RomFS folder: no ShaderData/StageData found (even in subfolders)."
                            : "Choose an existing folder (or open a drive first).";
     } else if (exefs) {
         use_desc = "Use this ExeFS folder.\nDetected: " + g->browse_exefs_info.summary;
         if (!g->browse_exefs_info.build_id.empty())
             use_desc += "\nBuild ID: " + g->browse_exefs_info.build_id.substr(0, 16);
+        if (resolved_dir != dir) use_desc += "\nSubfolder: " + resolved_dir;
     } else if (romfs) {
         use_desc = "Use this RomFS folder.\nDetected: " + g->browse_romfs_info.summary;
+        if (resolved_dir != dir) use_desc += "\nSubfolder: " + resolved_dir;
+    } else if (dlc) {
+        use_desc = dlc_summary(g->browse_dlc_info, is_it);
     } else {
         if (g->browse_output_info.ready) {
             use_desc = "Use this output folder.\nAll compiled game files are already present" +
@@ -976,11 +1094,18 @@ void page_browse() {
     if (rows::action(lt(LtUseFolder), where.c_str(), use_desc.c_str(), true, ok)) {
         if (output) {
             apply_output_folder(dir);
-        } else {
-            (exefs ? g->config.exefs : g->config.romfs) = dir;
+        } else if (dlc) {
+            g->config.dlc = dir;
             save_config(g->config);
             refresh_input_versions();
-            log("launcher: %s folder %s (%s)", exefs ? "ExeFS" : "RomFS", dir.c_str(),
+            install_dlcs_to_data_root(g->dlc_info);
+            g->note = dlc_summary(g->dlc_info, is_it);
+            log("launcher: DLCs folder %s (%s)", dir.c_str(), g->note.c_str());
+        } else {
+            (exefs ? g->config.exefs : g->config.romfs) = resolved_dir;
+            save_config(g->config);
+            refresh_input_versions();
+            log("launcher: %s folder %s (%s)", exefs ? "ExeFS" : "RomFS", resolved_dir.c_str(),
                 exefs ? g->exefs_info.summary.c_str() : g->romfs_info.summary.c_str());
         }
         browse_close();
@@ -1006,12 +1131,15 @@ void page_browse() {
     rows::section(lt(LtOtherWays));
     if (rows::action(lt(LtSystemPicker), "", "Choose the folder in the system's own window (a mouse helps).",
                      true)) {
-        const char* title = exefs ? "Your ExeFS folder (main, sdk)"
-                                  : romfs ? "Your RomFS folder" : "Choose the output data folder";
+        const char* title = exefs   ? "Your ExeFS folder (main, sdk)"
+                            : romfs ? "Your RomFS folder"
+                            : dlc   ? "Your DLCs folder"
+                                    : "Choose the output data folder";
         plat::pick_folder(title, dir, [mode](std::string p) {
             std::lock_guard lk(g->pick_lock);
             if (mode == 1) g->picked_exefs = std::move(p);
             else if (mode == 2) g->picked_romfs = std::move(p);
+            else if (mode == 4) g->picked_dlc = std::move(p);
             else g->picked_output = std::move(p);
         });
     }
@@ -1362,6 +1490,17 @@ void page_files() {
         romfs_desc += ft.ver_prefix + g->romfs_info.summary + ft.now_prefix + g->config.romfs;
     }
     if (rows::action(lt(LtRomFSFolder), romfs.c_str(), romfs_desc.c_str(), true)) browse_open(2);
+
+    const bool is_it = std::string_view(lt(LtGameFiles)) == "File di gioco";
+    const char* dlc_label = is_it ? "Cartella DLC" : "DLCs folder";
+    const std::string dlc_val = g->config.dlc.empty()
+                                    ? (g->dlc_info.any() ? dlc_summary(g->dlc_info, is_it) : std::string(lt(LtChoose)))
+                                    : fit_path(g->config.dlc, dlc_label);
+    std::string dlc_desc = is_it ? "Cartella che contiene i DLC di Captain Toad (Special Episode / Shifty Shrine)."
+                                 : "Folder containing Captain Toad DLCs (Special Episode / Shifty Shrine).";
+    dlc_desc += "\n" + dlc_summary(g->dlc_info, is_it);
+    if (!g->config.dlc.empty()) dlc_desc += ft.now_prefix + g->config.dlc;
+    if (rows::action(dlc_label, dlc_val.c_str(), dlc_desc.c_str(), true, g->dlc_info.any())) browse_open(4);
 
     std::string ver_val = g->pair_info.badge;
     std::string ver_desc = g->pair_info.detail;
@@ -2489,26 +2628,37 @@ void screen(float w, float h) {
     const float k = g_k;
     const ui::Theme& th = ui::theme();
     {
-        std::string picked_exefs, picked_romfs, picked_output;
+        std::string picked_exefs, picked_romfs, picked_output, picked_dlc;
         {
             std::lock_guard lk(g->pick_lock);  // folders the picker returned
             picked_exefs = std::move(g->picked_exefs);
             picked_romfs = std::move(g->picked_romfs);
             picked_output = std::move(g->picked_output);
-            g->picked_exefs.clear(), g->picked_romfs.clear(), g->picked_output.clear();
+            picked_dlc = std::move(g->picked_dlc);
+            g->picked_exefs.clear(), g->picked_romfs.clear(), g->picked_output.clear(), g->picked_dlc.clear();
         }
-        if (!picked_exefs.empty() || !picked_romfs.empty() || !picked_output.empty())
+        if (!picked_exefs.empty() || !picked_romfs.empty() || !picked_output.empty() || !picked_dlc.empty())
             g->browse = 0;  // (the system's picker answered)
         if (!picked_output.empty()) apply_output_folder(picked_output);
-        if (!picked_exefs.empty() || !picked_romfs.empty()) {
-            if (!picked_exefs.empty()) g->config.exefs = picked_exefs;
-            if (!picked_romfs.empty()) g->config.romfs = picked_romfs;
+        if (!picked_exefs.empty() || !picked_romfs.empty() || !picked_dlc.empty()) {
+            if (!picked_exefs.empty()) g->config.exefs = resolve_exefs_dir(picked_exefs);
+            if (!picked_romfs.empty()) g->config.romfs = resolve_romfs_dir(picked_romfs);
+            if (!picked_dlc.empty()) g->config.dlc = picked_dlc;
             save_config(g->config);
             refresh_input_versions();
+            if (!picked_dlc.empty()) {
+                install_dlcs_to_data_root(g->dlc_info);
+                const bool is_it = std::string_view(lt(LtGameFiles)) == "File di gioco";
+                g->note = dlc_summary(g->dlc_info, is_it);
+            }
         }
     }
     static bool was_running = false;
     if (was_running && !g->job.running) {  // a setup finished
+        if (g->job.result == 0 && !g->config.dlc.empty()) {
+            g->dlc_info = scan_dlc_folder(u8(g->config.dlc));
+            install_dlcs_to_data_root(g->dlc_info);
+        }
         refresh_status();
         const int r = g->job.result;
         g->note = r == 0 ? "Your game is set up." : g->job.was_cancelled() ? "Setup cancelled." : "Setup failed.";

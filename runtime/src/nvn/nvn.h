@@ -356,7 +356,7 @@ struct Cmd {
         SetRenderTargets, ClearColor, ClearDepthStencil, ClearTexture, SetViewport, SetScissor, CallList,
         SetDepthRange, BindProgram, BindUniformBuffer, BindStorageBuffer, BindTexture, BindVertexBuffer,
         BindVertexAttribs, BindVertexStreams, BindBlendState, BindColorState, BindChannelMaskState,
-        BindDepthStencilState, BindPolygonState, SetBlendColor, UpdateUniformBuffer, SetTexturePool, SetSamplerPool,
+        BindDepthStencilState, BindPolygonState, SetBlendColor, SetAlphaRef, UpdateUniformBuffer, SetTexturePool, SetSamplerPool,
         DrawArrays, DrawElements, ReportCounter, SetRasterizerDiscard, SetRenderEnable, CopyTextureToTexture,
         BindImage, DispatchCompute,
         SetStencilRef, SetStencilMask, SetStencilValueMask, SetPolygonOffsetClamp, SetDepthBounds, SetDepthClamp,

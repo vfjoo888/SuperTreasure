@@ -198,6 +198,45 @@ def scale_control_guide_scroll_bflan(b: bytes, page_mult: float) -> bytes:
     return bytes(out)
 
 
+def patch_title_logo_appear_boot(b: bytes) -> bytes:
+    """Keep Title pane alpha at 255 during frames 0..30 in TitleLogo_AppearBoot.bflan."""
+    if b[:4] != b'FLAN':
+        return b
+    out = bytearray(b)
+    pos = struct.unpack_from('<H', out, 0x0C)[0]
+    while pos + 8 <= len(out):
+        magic = out[pos:pos + 4]
+        sz = struct.unpack_from('<I', out, pos + 4)[0]
+        if sz < 8:
+            break
+        if magic == b'pai1':
+            npane = struct.unpack_from('<H', out, pos + 0x10)[0]
+            ptbl = pos + struct.unpack_from('<I', out, pos + 0x14)[0]
+            for p in range(npane):
+                poff = pos + struct.unpack_from('<I', out, ptbl + 4 * p)[0]
+                end = out.find(b'\x00', poff, poff + 0x1C)
+                pname = out[poff:(end if end != -1 else poff + 0x1C)]
+                if pname != b'Title':
+                    continue
+                ntag = out[poff + 0x1C]
+                for t in range(ntag):
+                    toff = poff + struct.unpack_from('<I', out, poff + 0x20 + 4 * t)[0]
+                    if out[toff:toff + 4] != b'FLVC':
+                        continue
+                    nentry = out[toff + 4]
+                    for e in range(nentry):
+                        eoff = toff + struct.unpack_from('<I', out, toff + 8 + 4 * e)[0]
+                        _, tgt, ctype, nkeys = struct.unpack_from('<BBHH', out, eoff)
+                        if tgt == 16 and ctype == 2 and nkeys >= 2:
+                            koff = eoff + struct.unpack_from('<I', out, eoff + 8)[0]
+                            for k in range(2):
+                                frame, val, slope = struct.unpack_from('<3f', out, koff + k * 12)
+                                if frame <= 30.0 and val < 255.0:
+                                    struct.pack_into('<3f', out, koff + k * 12, frame, 255.0, 0.0)
+        pos += sz
+    return bytes(out)
+
+
 def widen_full_panes(b: bytes, factor: float, explicit_names: tuple[str, ...] = ('ParEdgeGlow',)) -> bytes:
     """Widen centered full-screen background/bar/fade panes to match the target aspect ratio."""
     out = bytearray(b)
@@ -338,6 +377,10 @@ def process_szs(src_path: str, dst_path: str, aspect_key: str, factor: float, fn
                 ly_repl[bname] = mod
         elif page_mult != 1.0 and bname.endswith('.bflan') and 'ControlInfo_Scroll_' in bname:
             mod = scale_control_guide_scroll_bflan(orig, page_mult)
+            if mod != orig:
+                ly_repl[bname] = mod
+        elif fn == 'TitleLogo.szs' and bname == 'anim/TitleLogo_AppearBoot.bflan':
+            mod = patch_title_logo_appear_boot(orig)
             if mod != orig:
                 ly_repl[bname] = mod
 

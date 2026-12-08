@@ -214,7 +214,7 @@ VkShaderStageFlags stage_bit(ShaderStage s) {
 std::map<std::tuple<const ShaderInfo*, std::string, uint32_t, std::string>, VkShaderModule> g_modules;  // module_of
 
 VkShaderModule module_of(const ShaderInfo* s, const uint8_t* kinds = nullptr, uint32_t unwritten = 0,
-                         float uw_x = 0.0f, float uw_x_offset = 0.0f) {
+                         float uw_x = 0.0f, float uw_x_offset = 0.0f, uint32_t alpha_test = 0) {
     auto& cache = g_modules;
     // The integer-vertex-input patch (skinned models' bone indices; without it Metal refuses every character's
     // pipeline, DEBUG.md #25/#26). NX_INT_ATTRIBS=0 turns it off.
@@ -224,6 +224,10 @@ VkShaderModule module_of(const ShaderInfo* s, const uint8_t* kinds = nullptr, ui
     const bool uw_frag_x = s->stage == ShaderStage::Fragment && uw_fragcoord_x_on();
     std::string variant = int_texture_key(s);
     variant.push_back(uw_x > 0.0f ? '\1' : uw_frag_x ? '\2' : '\0');
+    if (alpha_test >= 1 && alpha_test <= 7) {
+        variant.push_back('\x10');
+        variant.push_back(char(alpha_test));
+    }
     if (uw_x > 0.0f) {
         variant.append(reinterpret_cast<const char*>(&uw_x), sizeof uw_x);
         variant.append(reinterpret_cast<const char*>(&uw_x_offset), sizeof uw_x_offset);
@@ -267,6 +271,10 @@ VkShaderModule module_of(const ShaderInfo* s, const uint8_t* kinds = nullptr, ui
         if (uw_frag_x) {
             std::vector<uint32_t> scaled;
             if (patch_fragcoord_x_scale(code, scaled)) code.swap(scaled);
+        }
+        if (alpha_test >= 1 && alpha_test <= 7) {
+            std::vector<uint32_t> alpha_patched;
+            if (patch_alpha_test(code, alpha_test, alpha_patched)) code.swap(alpha_patched);
         }
         VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         ci.codeSize = code.size() * 4;
@@ -569,9 +577,12 @@ const ProgramLayout& program_layout(const std::vector<const ShaderInfo*>& stages
         for (auto& [n, b] : sets[k]) v.push_back(b);
         pl.sets[k] = set_layout(v);
     }
+    VkPushConstantRange pc{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(float)};
     VkPipelineLayoutCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     ci.setLayoutCount = 4;
     ci.pSetLayouts = pl.sets;
+    ci.pushConstantRangeCount = 1;
+    ci.pPushConstantRanges = &pc;
     p_vkCreatePipelineLayout(vk_device(), &ci, nullptr, &pl.layout);
     return (last = slot = &*cache.emplace(stages, pl).first)->second;
 }
@@ -700,8 +711,12 @@ std::shared_ptr<PipelineBuild> make_build(const PipelineKey& key, const ProgramL
         auto& st = stages[nstages++];
         st.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         st.stage = VkShaderStageFlagBits(stage_bit(s->stage));
+        uint32_t alpha_test = (s == key.fs && key.color.alpha_test >= 1 && key.color.alpha_test <= 7)
+                                  ? key.color.alpha_test
+                                  : 0;
         st.module = module_of(s, s == key.vs ? int_kinds : nullptr, s == key.fs ? unwritten : 0,
-                              s == key.vs ? key.uw_x : 0.0f, s == key.vs ? key.uw_x_offset : 0.0f);
+                              s == key.vs ? key.uw_x : 0.0f, s == key.vs ? key.uw_x_offset : 0.0f,
+                              alpha_test);
         st.pName = "main";
         // The module's identity for the GPL library keys: the same SPIR-V and patches give the same key, whichever
         // ShaderInfo (the game's or the startup catalog's) it came from.
@@ -713,8 +728,12 @@ std::shared_ptr<PipelineBuild> make_build(const PipelineKey& key, const ProgramL
         if (s == key.vs) {
             id.append(reinterpret_cast<const char*>(&key.uw_x), sizeof key.uw_x);
             id.append(reinterpret_cast<const char*>(&key.uw_x_offset), sizeof key.uw_x_offset);
-        } else if (uw_fragcoord_x_on()) {
-            id.push_back('\x01');
+        } else {
+            if (uw_fragcoord_x_on()) id.push_back('\x01');
+            if (alpha_test) {
+                id.push_back('\x02');
+                id.push_back(char(alpha_test));
+            }
         }
     }
 

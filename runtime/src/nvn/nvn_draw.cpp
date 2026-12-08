@@ -1207,6 +1207,10 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         sc = {{std::max(0, x), std::max(0, y)}, {w, h}};
     }
     set_dynamic(cb, vp, sc);
+    if (key.color.alpha_test >= 1 && key.color.alpha_test <= 7) {
+        p_vkCmdPushConstants(cb, layout.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(float),
+                             &g_state.alpha_ref);
+    }
 
     trace_render_resolution(t);
     trace_skin(indexed, c, vs, fs);

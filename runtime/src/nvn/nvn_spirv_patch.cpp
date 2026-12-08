@@ -562,4 +562,273 @@ uint64_t written_storage_bindings(const ShaderInfo* s) {
     return cache[s] = mask;
 }
 
+bool patch_alpha_test(const std::vector<uint32_t>& in, uint32_t alpha_func,
+                      std::vector<uint32_t>& out) {
+    if (alpha_func < 1 || alpha_func > 7) return false;
+    if (in.size() < 5 || in[0] != 0x07230203u) return false;
+
+    uint32_t bound = in[3];
+    uint32_t entry = 0;
+    size_t first_decor = in.size();
+    size_t first_type = in.size();
+    size_t first_function = in.size();
+
+    uint32_t f32 = 0, u32 = 0, i32 = 0, bool_t = 0;
+    std::unordered_map<uint32_t, uint32_t> loc;
+    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> vec_info;  // id -> (elem, count)
+    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> ptr_info;  // id -> (sc, pointee)
+    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> const_u32; // id -> (ty, val)
+    std::vector<std::pair<uint32_t, uint32_t>> out_vars;                   // (id, ptr_ty)
+
+    for (size_t i = 5; i < in.size();) {
+        uint32_t w = in[i];
+        uint32_t op = w & 0xFFFFu;
+        uint32_t len = w >> 16;
+        if (len == 0 || i + len > in.size()) return false;
+
+        if ((op == 71 || op == 72) && first_decor == in.size()) first_decor = i;
+        if (((op >= 19 && op <= 39) || (op >= 41 && op <= 52) || op == 59) &&
+            first_type == in.size()) {
+            first_type = i;
+        }
+        if (op == 54 && first_function == in.size()) first_function = i;
+
+        if (op == 15 && len >= 4 && in[i + 1] == 4) {
+            entry = in[i + 2];
+        } else if (op == 71 && len >= 4 && in[i + 2] == 30) {
+            loc[in[i + 1]] = in[i + 3];
+        } else if (op == 20 && len == 2) {
+            bool_t = in[i + 1];
+        } else if (op == 21 && len == 4 && in[i + 2] == 32) {
+            if (in[i + 3] == 0) u32 = in[i + 1];
+            else if (in[i + 3] == 1) i32 = in[i + 1];
+        } else if (op == 22 && len == 3 && in[i + 2] == 32) {
+            f32 = in[i + 1];
+        } else if (op == 23 && len == 4) {
+            vec_info[in[i + 1]] = {in[i + 2], in[i + 3]};
+        } else if (op == 32 && len == 4) {
+            ptr_info[in[i + 1]] = {in[i + 2], in[i + 3]};
+        } else if (op == 43 && len == 4) {
+            const_u32[in[i + 1]] = {in[i + 2], in[i + 3]};
+        } else if (op == 59 && len >= 4 && in[i + 3] == 3) {
+            out_vars.push_back({in[i + 2], in[i + 1]});
+        }
+        i += len;
+    }
+
+    if (!entry || first_function == in.size()) return false;
+
+    uint32_t out_var = 0;
+    if (alpha_func != 1) {
+        if (!f32) return false;
+        for (auto [vid, pty] : out_vars) {
+            auto pit = ptr_info.find(pty);
+            if (pit == ptr_info.end()) continue;
+            auto vit = vec_info.find(pit->second.second);
+            if (vit == vec_info.end() || vit->second.first != f32 || vit->second.second != 4) {
+                continue;
+            }
+            auto lit = loc.find(vid);
+            if (lit != loc.end() && lit->second == 0) {
+                out_var = vid;
+                break;
+            }
+            if (!out_var) out_var = vid;
+        }
+        if (!out_var) return false;
+    }
+
+    std::vector<uint32_t> decor_ins;
+    std::vector<uint32_t> type_ins;
+
+    uint32_t ptr_out_f32 = 0;
+    uint32_t const_0 = 0, const_3 = 0;
+    uint32_t pc_struct = 0, ptr_pc_f32 = 0, pc_var = 0;
+
+    if (alpha_func != 1) {
+        if (!bool_t) {
+            bool_t = bound++;
+            type_ins.push_back((2u << 16) | 20u);
+            type_ins.push_back(bool_t);
+        }
+        uint32_t idx_ty = u32 ? u32 : i32;
+        if (!idx_ty) {
+            idx_ty = bound++;
+            type_ins.push_back((4u << 16) | 21u);
+            type_ins.push_back(idx_ty);
+            type_ins.push_back(32);
+            type_ins.push_back(0);
+        }
+        for (auto [cid, tv] : const_u32) {
+            if (tv.first == u32 || tv.first == i32) {
+                if (tv.second == 0 && !const_0) const_0 = cid;
+                if (tv.second == 3 && !const_3) const_3 = cid;
+            }
+        }
+        if (!const_0) {
+            const_0 = bound++;
+            type_ins.push_back((4u << 16) | 43u);
+            type_ins.push_back(idx_ty);
+            type_ins.push_back(const_0);
+            type_ins.push_back(0);
+        }
+        if (!const_3) {
+            const_3 = bound++;
+            type_ins.push_back((4u << 16) | 43u);
+            type_ins.push_back(idx_ty);
+            type_ins.push_back(const_3);
+            type_ins.push_back(3);
+        }
+        for (auto [pid, sp] : ptr_info) {
+            if (sp.first == 3 && sp.second == f32) {
+                ptr_out_f32 = pid;
+                break;
+            }
+        }
+        if (!ptr_out_f32) {
+            ptr_out_f32 = bound++;
+            type_ins.push_back((4u << 16) | 32u);
+            type_ins.push_back(ptr_out_f32);
+            type_ins.push_back(3);  // StorageClassOutput
+            type_ins.push_back(f32);
+        }
+
+        pc_struct = bound++;
+        type_ins.push_back((3u << 16) | 30u);  // OpTypeStruct
+        type_ins.push_back(pc_struct);
+        type_ins.push_back(f32);
+
+        uint32_t ptr_pc_struct = bound++;
+        type_ins.push_back((4u << 16) | 32u);
+        type_ins.push_back(ptr_pc_struct);
+        type_ins.push_back(9);  // StorageClassPushConstant
+        type_ins.push_back(pc_struct);
+
+        ptr_pc_f32 = bound++;
+        type_ins.push_back((4u << 16) | 32u);
+        type_ins.push_back(ptr_pc_f32);
+        type_ins.push_back(9);  // StorageClassPushConstant
+        type_ins.push_back(f32);
+
+        pc_var = bound++;
+        type_ins.push_back((4u << 16) | 59u);  // OpVariable
+        type_ins.push_back(ptr_pc_struct);
+        type_ins.push_back(pc_var);
+        type_ins.push_back(9);  // StorageClassPushConstant
+
+        decor_ins.push_back((3u << 16) | 71u);  // OpDecorate pc_struct Block
+        decor_ins.push_back(pc_struct);
+        decor_ins.push_back(2);
+
+        decor_ins.push_back((5u << 16) | 72u);  // OpMemberDecorate pc_struct 0 Offset 0
+        decor_ins.push_back(pc_struct);
+        decor_ins.push_back(0);
+        decor_ins.push_back(35);
+        decor_ins.push_back(0);
+    }
+
+    uint32_t cmp_op = 0;
+    switch (alpha_func) {
+        case 2: cmp_op = 184; break;  // OpFOrdLessThan
+        case 3: cmp_op = 180; break;  // OpFOrdEqual
+        case 4: cmp_op = 188; break;  // OpFOrdLessThanEqual
+        case 5: cmp_op = 186; break;  // OpFOrdGreaterThan
+        case 6: cmp_op = 183; break;  // OpFUnordNotEqual
+        case 7: cmp_op = 190; break;  // OpFOrdGreaterThanEqual
+    }
+
+    size_t decor_pos = first_decor < in.size() ? first_decor
+                       : (first_type < in.size() ? first_type : first_function);
+
+    out.clear();
+    out.reserve(in.size() + decor_ins.size() + type_ins.size() + 48);
+    out.insert(out.end(), in.begin(), in.begin() + 5);
+
+    bool in_entry = false;
+    for (size_t i = 5; i < in.size();) {
+        if (i == decor_pos && !decor_ins.empty()) {
+            out.insert(out.end(), decor_ins.begin(), decor_ins.end());
+        }
+        if (i == first_function && !type_ins.empty()) {
+            out.insert(out.end(), type_ins.begin(), type_ins.end());
+        }
+
+        uint32_t w = in[i];
+        uint32_t op = w & 0xFFFFu;
+        uint32_t len = w >> 16;
+
+        if (op == 54 && len >= 3) {
+            in_entry = (in[i + 2] == entry);
+        } else if (op == 56) {
+            in_entry = false;
+        }
+
+        if (in_entry && op == 253) {  // OpReturn
+            if (alpha_func == 1) {
+                out.push_back((1u << 16) | 252u);  // OpKill
+                i += len;
+                continue;
+            }
+            uint32_t p_a = bound++;
+            uint32_t a = bound++;
+            uint32_t p_ref = bound++;
+            uint32_t ref = bound++;
+            uint32_t cond = bound++;
+            uint32_t kill_lbl = bound++;
+            uint32_t merge_lbl = bound++;
+
+            out.push_back((5u << 16) | 65u);  // OpAccessChain
+            out.push_back(ptr_out_f32);
+            out.push_back(p_a);
+            out.push_back(out_var);
+            out.push_back(const_3);
+
+            out.push_back((4u << 16) | 61u);  // OpLoad
+            out.push_back(f32);
+            out.push_back(a);
+            out.push_back(p_a);
+
+            out.push_back((5u << 16) | 65u);  // OpAccessChain
+            out.push_back(ptr_pc_f32);
+            out.push_back(p_ref);
+            out.push_back(pc_var);
+            out.push_back(const_0);
+
+            out.push_back((4u << 16) | 61u);  // OpLoad
+            out.push_back(f32);
+            out.push_back(ref);
+            out.push_back(p_ref);
+
+            out.push_back((5u << 16) | cmp_op);
+            out.push_back(bool_t);
+            out.push_back(cond);
+            out.push_back(a);
+            out.push_back(ref);
+
+            out.push_back((3u << 16) | 247u);  // OpSelectionMerge
+            out.push_back(merge_lbl);
+            out.push_back(0);
+
+            out.push_back((4u << 16) | 250u);  // OpBranchConditional
+            out.push_back(cond);
+            out.push_back(merge_lbl);
+            out.push_back(kill_lbl);
+
+            out.push_back((2u << 16) | 248u);  // OpLabel kill_lbl
+            out.push_back(kill_lbl);
+
+            out.push_back((1u << 16) | 252u);  // OpKill
+
+            out.push_back((2u << 16) | 248u);  // OpLabel merge_lbl
+            out.push_back(merge_lbl);
+        }
+
+        out.insert(out.end(), in.begin() + i, in.begin() + i + len);
+        i += len;
+    }
+
+    out[3] = bound;
+    return true;
+}
+
 }  // namespace nx::nvn

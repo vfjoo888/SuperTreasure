@@ -96,6 +96,7 @@ void draw_command(VkCommandBuffer cb, const Cmd& c, const CmdList& list, const T
             break;
         case Cmd::BindMultisampleState: s.alpha_to_coverage = c.n != 0; break;
         case Cmd::SetBlendColor: std::memcpy(s.blend_color, c.f, sizeof s.blend_color); break;
+        case Cmd::SetAlphaRef: s.alpha_ref = c.f[0]; break;
         case Cmd::UpdateUniformBuffer: {  // (buffer address, size, offset, data): written in order, like the GPU
             uint64_t off = c.a[2];
             // NX_TRACE_UUB=<first draw>: logs 40 updates from that draw on.

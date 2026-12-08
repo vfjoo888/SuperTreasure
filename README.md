@@ -1,15 +1,80 @@
-# SuperTreasure
+<p align="center">
+  <img src="assets/supertreasure_app.png" width="140" alt="SuperTreasure" />
+</p>
 
-Static recompilation of *Captain Toad: Treasure Tracker* (Nintendo Switch, **v1.4.2**, 64-bit AArch64) to native PC (Windows / Linux) using a custom Vulkan/NVN runtime.
+<h1 align="center">SuperTreasure</h1>
 
-Based on [SuperWonders](https://github.com/vfjoo888/SuperWonders) and [totk-pc-recomp](https://github.com/valentderah/totk-pc-recomp).
+<p align="center">
+  Static recompilation of <em>Captain Toad: Treasure Tracker</em> (Nintendo Switch, <strong>v1.4.2</strong>, 64-bit AArch64) to native PC (Windows / Linux) powered by a custom Vulkan / NVN runtime.
+</p>
+
+<p align="center">
+  Based on <a href="https://github.com/vfjoo888/SuperWonders">SuperWonders</a>, <a href="https://github.com/vfjoo888/Super3D">Super3D</a>, and <a href="https://github.com/valentderah/totk-pc-recomp">totk-pc-recomp</a>.
+</p>
+
+---
 
 > [!NOTE]
 > **No game files, ROMs, keys, or copyrighted assets are included in this repository.**
 > You must provide your own legally dumped *Captain Toad: Treasure Tracker* **v1.4.2** ExeFS and RomFS files.
-> *(Note: v1.0.0 is 32-bit AArch32 and is not supported; v1.4.2 is 64-bit AArch64.)*
+> *(v1.0.0 is 32-bit AArch32 and is not supported; v1.4.2 is 64-bit AArch64.)*
 
-## Building (Windows, MSYS2 UCRT64 + Clang + Ninja)
+## Features
+
+- **Native Vulkan 1.3 Renderer**: Dynamic rendering, Graphics Pipeline Library (GPL) with disk caching, async shader precompilation, GPU ASTC-to-BC3 decoding, and hardware alpha-test support.
+- **High Resolution, Frame Rate & HDR**:
+  - Internal resolution presets up to 4K and Native screen resolution, with FSR 1 / Mitchell-Netravali scaling, anisotropy, and shadow scale controls.
+  - Frame rate caps: **30, 60, 72, 80, 90, 120, 144, and 240 FPS**, plus **On / Fast / Adaptive / Off** VSync modes.
+  - scRGB HDR output with live peak/paper-white and scene grading controls.
+- **Ultrawide Support**: Native **16:9, 16:10, 21:9, and 32:9** aspect ratios with automatic layout mods (`tools/supertreasure_uw_layouts.py`) and Hor+ camera projection scaling.
+- **2-Player Co-op**:
+  - Full 2P Npad support for controllers and Keyboard + Mouse.
+  - When Keyboard + Mouse is assigned to Player 2, the mouse drives the 2P gyro pointer (`LMB` to shoot turnips / `ZR`, `RMB` to recenter / `R3`).
+  - Automatic Windows virtual XInput fallback (Sunshine / Moonlight / ViGEmBus) alongside SDL3 gamepads, DualSense haptics, and Joy-Con pairing.
+- **Mouse-to-Touch Support**: Visible cursor with left-click touchscreen simulation on menus and touch-interactive elements.
+- **DLC Support (Special Episode & Shifty Shrine)**:
+  - Dedicated **DLCs folder** selector in the launcher with automatic subfolder detection (`StageData`/`ObjectData` for *Special Episode*, `data.szs` for *Shifty Shrine*).
+  - One-click **Install DLCs** without recompiling the game.
+- **Profiles & Emulator Save Import**:
+  - Multi-profile management with automatic save detection and import for *Captain Toad: Treasure Tracker* (`01009BF0072D4000` / `GameData.bin`) from **Eden** and **Ryujinx / Ryubing**.
+- **Localized UI**:
+  - Launcher and in-game overlay (`F1`) translated into **13 languages**.
+  - Supports all **10 game text languages** included in *Captain Toad: Treasure Tracker* (`en-US`, `en-GB`, `it`, `de`, `fr`, `fr-CA`, `es`, `es-419`, `nl`, `ja`).
+
+---
+
+## Quick Start (Launcher)
+
+1. Launch `SuperTreasure.exe` to open the built-in launcher.
+2. Open **Game files** and select:
+   - **ExeFS folder** (must contain `main` and `sdk` from v1.4.2; subfolders are searched automatically).
+   - **RomFS folder** (must contain `ShaderData` / `StageData` from v1.4.2; subfolders are searched automatically).
+   - **DLCs folder** *(optional)*: select the folder containing your extracted DLCs. The launcher scans subfolders, tells you which DLCs were found (*Special Episode* and/or *Shifty Shrine*), and installs them into `data/extract/aoc/` with no recompilation required.
+3. Click **Set up game files** to recompile game code and pre-translate shaders into the output folder.
+4. *(Optional)* Open **Profiles** to create profiles or import an existing `GameData.bin` save from Eden or Ryujinx/Ryubing.
+5. Click **Play**.
+
+---
+
+## Default Controls & Hotkeys
+
+| Action | Default Key | Notes |
+| --- | --- | --- |
+| **In-game Settings Menu** | `F1` | Video, Audio, Controls, Overlay, System |
+| **Screenshot** | `F2` | Saved to `<data root>/screenshots` |
+| **Fullscreen** | `F11` | Also `Alt+Enter` |
+| **Fast-forward** | `Tab` | Hold to speed up |
+| **Move (Left Stick)** | `W` `A` `S` `D` | Rebindable in `F1 > Controls` |
+| **A / B / X / Y** | `Space` / `Shift` / `J` / `K` | Rebindable in `F1 > Controls` |
+| **L / R / ZL / ZR** | `Q` / `E` / `Z` / `C` | Rebindable in `F1 > Controls` |
+| **Plus / Minus** | `Enter` / `Esc` | Rebindable in `F1 > Controls` |
+| **Touchscreen** | `Left Click` | Simulates Switch touch at cursor position |
+
+---
+
+## Building from Source (Windows)
+
+Requires **MSYS2 UCRT64** (Clang, Ninja, CMake), **Vulkan SDK**, and **Python 3**.
 
 ```powershell
 cmake -S . -B build-msys -G Ninja `
@@ -20,10 +85,10 @@ cmake -S . -B build-msys -G Ninja `
   -DNX_GAME=supertreasure `
   -DNX_GAME_LIBRARY=ON `
   -DNX_VULKAN_SDK=C:/VulkanSDK/1.4.363.1
-cmake --build build-msys
+cmake --build build-msys -j 12
 ```
 
-## Setting up your game files
+### Command-Line Setup (Alternative to Launcher)
 
 ```powershell
 python tools/setup_game.py setup `
@@ -31,4 +96,12 @@ python tools/setup_game.py setup `
   --romfs <path-to-1.4.2-romfs> `
   --data-root build-msys/data `
   --romfs-mode link
+```
+
+To regenerate the ultrawide layout mods (`16:10`, `21:9`, `32:9`):
+
+```powershell
+python tools/supertreasure_uw_layouts.py `
+  --romfs build-msys/data/extract/romfs `
+  --mods build-msys/data/mods
 ```

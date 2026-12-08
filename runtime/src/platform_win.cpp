@@ -396,6 +396,8 @@ static std::atomic<int> g_mouse_sensitivity{100};
 static std::atomic<int> g_mouse_cam_dx{0}, g_mouse_cam_dy{0};
 static std::atomic<int> g_mouse_x{0}, g_mouse_y{0};
 static std::atomic<bool> g_mouse_left_down{false};
+static std::atomic<bool> g_mouse_right_down{false};
+static std::atomic<int> g_keyboard_player{0};
 static std::atomic<bool> g_raw_mouse_registered{false};
 static std::atomic<int> g_button_icons{0};
 static std::array<std::atomic<int>, 4> g_pad_left_deadzone{{{16}, {16}, {16}, {16}}};
@@ -1386,7 +1388,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     const bool cam_active = mouse_camera_active();
-    const bool lmb_held = g_mouse_left_down.load(std::memory_order_relaxed);
+    const bool p2_mouse = g_keyboard_player.load(std::memory_order_relaxed) > 0;
+    const bool lmb_held = !p2_mouse && g_mouse_left_down.load(std::memory_order_relaxed);
     // The launcher is shown as an overlay screen while the F1 settings menu is closed. Mouse input still belongs
     // to that screen; checking is_open() here dropped every click until the in-game menu had been opened.
     const bool mouse_gyro_active = !cam_active && g_mouse_gyro.load(std::memory_order_relaxed) &&
@@ -1407,6 +1410,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         ClipCursor(nullptr);
         g_mouse_gyro_has_pos.store(false, std::memory_order_relaxed);
         g_mouse_left_down.store(false, std::memory_order_relaxed);
+        g_mouse_right_down.store(false, std::memory_order_relaxed);
         switch (msg) {
             case WM_MOUSEMOVE:
                 overlay::mouse_move(float(GET_X_LPARAM(l)), float(GET_Y_LPARAM(l)));
@@ -1488,13 +1492,15 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     } else if (msg == WM_LBUTTONDOWN && !overlay::wants_mouse() && !pc_menu_open()) {
         g_mouse_x.store(GET_X_LPARAM(l), std::memory_order_relaxed);
         g_mouse_y.store(GET_Y_LPARAM(l), std::memory_order_relaxed);
-        g_mouse_cam_dx.store(0, std::memory_order_relaxed);
-        g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+        if (!p2_mouse) {
+            g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+            g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+        }
         g_mouse_left_down.store(true, std::memory_order_relaxed);
-        if (cam_active) SetCursor(LoadCursorA(nullptr, IDC_ARROW));
+        if (cam_active && !p2_mouse) SetCursor(LoadCursorA(nullptr, IDC_ARROW));
     } else if (msg == WM_LBUTTONUP) {
         const bool was_down = g_mouse_left_down.exchange(false, std::memory_order_relaxed);
-        if (was_down && cam_active) {
+        if (was_down && cam_active && !p2_mouse) {
             g_mouse_cam_dx.store(0, std::memory_order_relaxed);
             g_mouse_cam_dy.store(0, std::memory_order_relaxed);
             RECT cr{};
@@ -1508,10 +1514,15 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             }
             SetCursor(nullptr);
         }
+    } else if (msg == WM_RBUTTONDOWN && !overlay::wants_mouse() && !pc_menu_open()) {
+        g_mouse_right_down.store(true, std::memory_order_relaxed);
+    } else if (msg == WM_RBUTTONUP) {
+        g_mouse_right_down.store(false, std::memory_order_relaxed);
     } else if (msg == WM_MBUTTONDOWN && mouse_camera_can_toggle()) {
         const bool paused = !g_mouse_camera_paused.load(std::memory_order_relaxed);
         g_mouse_camera_paused.store(paused, std::memory_order_relaxed);
         g_mouse_left_down.store(false, std::memory_order_relaxed);
+        g_mouse_right_down.store(false, std::memory_order_relaxed);
         g_mouse_cam_dx.store(0, std::memory_order_relaxed);
         g_mouse_cam_dy.store(0, std::memory_order_relaxed);
         if (paused) {
@@ -1533,6 +1544,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         if (msg == WM_KILLFOCUS || pc_menu_open()) {
             ClipCursor(nullptr);
             g_mouse_left_down.store(false, std::memory_order_relaxed);
+            g_mouse_right_down.store(false, std::memory_order_relaxed);
         }
         g_mouse_gyro_has_pos.store(false, std::memory_order_relaxed);
         g_mouse_cam_dx.store(0, std::memory_order_relaxed);
@@ -2253,6 +2265,11 @@ static PlayerInputs sample_players_uncached() {
                 result.players[player] = keyboard;
                 result.connected[player] = true;
                 result.keyboard_player = int(player);
+                if (player > 0 && focused && !overlay::wants_keyboard() && !pc_menu_open()) {
+                    // When Keyboard+Mouse is Player 2+, LMB clicks/shoots with the 2P pointer (ZR) and RMB resets it (R3).
+                    if (g_mouse_left_down.load(std::memory_order_relaxed)) result.players[player].buttons |= kZR;
+                    if (g_mouse_right_down.load(std::memory_order_relaxed)) result.players[player].buttons |= kStickR;
+                }
             } else if (a >= 3 && a <= 6 && present[a - 3]) {
                 result.players[player] = physical[a - 3];
                 result.connected[player] = true;
@@ -2260,6 +2277,7 @@ static PlayerInputs sample_players_uncached() {
             }
         }
     }
+    g_keyboard_player.store(result.keyboard_player, std::memory_order_relaxed);
     // Player lights: each device shows the player its controller plays as (Joy-Cons, Pro Controllers)
     {
         std::array<int, kMaxDevices> want;
@@ -2434,22 +2452,24 @@ void read_pad_player(unsigned player, PadState& p) {
         if (pc_menu_open()) p = {};
     } else if (overlay::is_open() || overlay::wants_keyboard() || pc_menu_open()) p = {};
     if (inputs.keyboard_player == int(player)) {
-        if (mouse_camera_active() && !g_mouse_left_down.load(std::memory_order_relaxed)) {
-            const int dx = g_mouse_cam_dx.exchange(0, std::memory_order_relaxed);
-            const int dy = g_mouse_cam_dy.exchange(0, std::memory_order_relaxed);
-            if (dx != 0 || dy != 0) {
-                const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
-                const float dlen = std::sqrt(float(dx) * float(dx) + float(dy) * float(dy));
-                if (dlen >= 0.5f) {
-                    const float norm = std::min(1.0f, (dlen * sens) / 100.0f);
-                    const float out_mag = float(kStickMax) * std::min(1.0f, 0.18f * std::min(1.0f, norm * 4.0f) + 0.82f * norm);
-                    p.rx = int32_t(std::clamp(int64_t(p.rx) + std::lround((float(dx) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
-                    p.ry = int32_t(std::clamp(int64_t(p.ry) + std::lround((-float(dy) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+        if (player == 0) {
+            if (mouse_camera_active() && !g_mouse_left_down.load(std::memory_order_relaxed)) {
+                const int dx = g_mouse_cam_dx.exchange(0, std::memory_order_relaxed);
+                const int dy = g_mouse_cam_dy.exchange(0, std::memory_order_relaxed);
+                if (dx != 0 || dy != 0) {
+                    const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
+                    const float dlen = std::sqrt(float(dx) * float(dx) + float(dy) * float(dy));
+                    if (dlen >= 0.5f) {
+                        const float norm = std::min(1.0f, (dlen * sens) / 100.0f);
+                        const float out_mag = float(kStickMax) * std::min(1.0f, 0.18f * std::min(1.0f, norm * 4.0f) + 0.82f * norm);
+                        p.rx = int32_t(std::clamp(int64_t(p.rx) + std::lround((float(dx) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+                        p.ry = int32_t(std::clamp(int64_t(p.ry) + std::lround((-float(dy) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+                    }
                 }
+            } else {
+                g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+                g_mouse_cam_dy.store(0, std::memory_order_relaxed);
             }
-        } else {
-            g_mouse_cam_dx.store(0, std::memory_order_relaxed);
-            g_mouse_cam_dy.store(0, std::memory_order_relaxed);
         }
     } else if (inputs.keyboard_player < 0 && player == 0) {
         g_mouse_cam_dx.store(0, std::memory_order_relaxed);
@@ -2459,7 +2479,25 @@ void read_pad_player(unsigned player, PadState& p) {
 bool read_sixaxis(unsigned player, SixAxisState& out) {
     out = {};
     if (player >= 4 || pc_menu_open()) return false;
-    out = sample_players().sixaxis[player];
+    const PlayerInputs inputs = sample_players();
+    out = inputs.sixaxis[player];
+    if (player > 0 && inputs.keyboard_player == int(player) && mouse_camera_active()) {
+        out.connected = true;
+        const int dx = g_mouse_cam_dx.exchange(0, std::memory_order_relaxed);
+        const int dy = g_mouse_cam_dy.exchange(0, std::memory_order_relaxed);
+        static uint64_t s_prev_ns = 0;
+        const uint64_t now = monotonic_ns();
+        const float dt_s = (s_prev_ns && now > s_prev_ns)
+                               ? std::clamp(float(double(now - s_prev_ns) / 1e9), 0.001f, 0.05f)
+                               : (1.0f / 60.0f);
+        s_prev_ns = now;
+        if (dx != 0 || dy != 0) {
+            const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
+            const float scale = (0.00022f * sens) / dt_s;
+            out.gyro[0] = -float(dy) * scale;  // pitch up/down
+            out.gyro[2] = -float(dx) * scale;  // yaw left/right
+        }
+    }
     if (player == 0 && g_mouse_gyro.load(std::memory_order_relaxed) && !overlay::is_open() && !overlay::wants_mouse()) {
         out.connected = true;
         g_mouse_gyro_dx.exchange(0, std::memory_order_relaxed);
@@ -2545,7 +2583,9 @@ void read_pad(PadState& p) {
 
 bool read_touch(TouchPoint& out) {
     out = {};
-    if (!g_mouse_left_down.load(std::memory_order_relaxed) || pc_menu_open() || !g_window) return false;
+    if (g_keyboard_player.load(std::memory_order_relaxed) > 0 || !g_mouse_left_down.load(std::memory_order_relaxed) ||
+        pc_menu_open() || !g_window)
+        return false;
     RECT client{};
     if (!GetClientRect(g_window, &client)) return false;
     const int cw = std::max(1, int(client.right - client.left));

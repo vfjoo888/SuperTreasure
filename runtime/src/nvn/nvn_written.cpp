@@ -72,7 +72,7 @@ std::pair<size_t, size_t> overlapping_range(const uint8_t* p, uint64_t size) {
 
 // `bytes` of upload memory whose byte `anchor` is kAlign aligned (so it can start a binding).
 Upload alloc_anchored(uint64_t bytes, uint64_t anchor) {
-    Upload u = upload_alloc(bytes + kAlign, kAlign);
+    Upload u = upload_readback_alloc(bytes + kAlign, kAlign);
     uint64_t shift = (kAlign - anchor % kAlign) % kAlign;
     u.offset += shift, u.ptr += shift;
     return u;

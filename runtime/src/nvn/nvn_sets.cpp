@@ -289,13 +289,14 @@ VkDescriptorBufferInfo buffer_of(VkCommandBuffer cb, const void* bytes, uint64_t
         Upload u = written_bind(cb, p, size, n);
         return {u.buffer, u.offset, n};
     }
-    Upload u = upload_alloc(n, 256);
+    const bool read_back = bytes && size && (write_back || draw_slow(kSlowUploads));
+    Upload u = read_back ? upload_readback_alloc(n, 256) : upload_alloc(n, 256);
     std::memset(u.ptr, 0, n);
     if (bytes && size) std::memcpy(u.ptr, bytes, size);
     // Only what a compute shader may have written goes back. Host scratch data came here too and was "written back"
     // after the submit to the stack address it had been built at (the support buffer and c[0] of every stage of every
     // draw, into a dead frame; with NX_ASYNC_GPU from whichever thread retired the submit). NX_DRAW_SLOW keeps that.
-    if (bytes && size && (write_back || draw_slow(kSlowUploads)))
+    if (read_back)
         g_write_backs.push_back({u.ptr, const_cast<uint8_t*>(static_cast<const uint8_t*>(bytes)), size});
     return {u.buffer, u.offset, n};
 }

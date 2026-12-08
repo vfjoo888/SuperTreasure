@@ -73,12 +73,17 @@ uint64_t g_robust_ubo_align = 256, g_robust_ssbo_align = 256;
 VkPhysicalDeviceFeatures g_features{};  // the core features enabled (vk_features())
 VkDescriptorPool g_descriptors = VK_NULL_HANDLE;
 
-// The per-submit upload buffer (nvn_vk.h): one host-visible buffer, bump-allocated, reset at every submit.
-VkBuffer g_upload = VK_NULL_HANDLE;
-VkDeviceMemory g_upload_memory = VK_NULL_HANDLE;
-uint8_t* g_upload_ptr = nullptr;
+struct UploadBuffer {
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    uint8_t* mapped = nullptr;
+};
+UploadBuffer g_upload;
+UploadBuffer g_readback;
+bool g_upload_local = false;
+bool g_readback_attempted = false;
 uint64_t g_upload_size = 0, g_upload_used = 0;
-void make_upload_buffer(uint64_t size);
+bool make_upload_buffer(UploadBuffer& out, uint64_t size, bool prefer_local);
 
 // Commands the Hades bridge intercepts are not in the generated table: ours are loaded here.
 PFN_vkEnumerateInstanceExtensionProperties p_enum_instance_ext = nullptr;
@@ -338,12 +343,20 @@ bool init() {
     // A busy submit reached 67 MB (uniforms padded to 4 KB, storage to 64 KB). Android: 128 MB, half, for an 8 GB
     // phone (docs/nvn/android-perf/MEMORY.md: the phone never filled it; big uploads have staging buffers, #72).
 #if defined(__ANDROID__)
-    make_upload_buffer(128ull << 20);
+    g_upload_size = 128ull << 20;
 #else
-    make_upload_buffer(256ull << 20);
+    g_upload_size = 256ull << 20;
 #endif
+    bool prefer_local = false;
+#if defined(_WIN32)
+    prefer_local = nx::game::kInfo.program_id == 0x01009BF0072D4000ull &&
+                   props.vendorID == 0x10de && props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+#endif
+    if (const char* cached = std::getenv("NX_RING_CACHED"); cached && *cached) prefer_local = false;
+    if (const char* local = std::getenv("NX_UPLOAD_DEVICE_LOCAL"); local && *local) prefer_local = local[0] == '1';
+    if (!make_upload_buffer(g_upload, g_upload_size, prefer_local)) return false;
     if (async_gpu())
-        frame_init(g_pool, g_family, g_upload, g_upload_ptr, g_upload_size);  // the upload buffer: the slots' ring
+        frame_init(g_pool, g_family, g_upload.buffer, g_upload.mapped, g_upload_size);
     else
         g_descriptors = make_descriptor_pool();
     log("nvn/vk: %s, Vulkan %u.%u, queue family %u", props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion),
@@ -586,7 +599,20 @@ Upload upload_alloc(uint64_t size, uint64_t align) {
         replay::dedup_reset();  // shared copies may be among them
     }
     g_upload_used = at + size;
-    return {g_upload, at, g_upload_ptr + at};
+    return {g_upload.buffer, at, g_upload.mapped + at};
+}
+
+Upload upload_readback_alloc(uint64_t size, uint64_t align) {
+    Upload u = upload_alloc(size, align);
+    if (!g_upload_local) return u;
+    // Both buffers use the upload ring's offsets and fences. Allocate cached system memory only if guest
+    // compute work needs CPU readback from its storage buffers.
+    if (!g_readback_attempted) {
+        g_readback_attempted = true;
+        make_upload_buffer(g_readback, g_upload_size, false);
+    }
+    if (g_readback.mapped) return {g_readback.buffer, u.offset, g_readback.mapped + u.offset};
+    return u;  // mapped VRAM is still coherent if a separate allocation fails
 }
 
 Upload upload(const void* data, uint64_t size, uint64_t align) {
@@ -622,22 +648,50 @@ VkDescriptorPool make_descriptor_pool() {
 
 namespace {
 
-void make_upload_buffer(uint64_t size) {
+bool make_upload_buffer(UploadBuffer& out, uint64_t size, bool prefer_local) {
     VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bi.size = size;
     bi.usage = kUploadUsage;
-    p_vkCreateBuffer(g_device, &bi, nullptr, &g_upload);
+    VkBuffer buffer = VK_NULL_HANDLE;
+    if (!check(p_vkCreateBuffer(g_device, &bi, nullptr, &buffer), "vkCreateBuffer (upload ring)")) return false;
     VkMemoryRequirements req{};
-    p_vkGetBufferMemoryRequirements(g_device, g_upload, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size;
-    ai.memoryTypeIndex = upload_memory_type(req.memoryTypeBits);  // nvn_caps.cpp (NX_RING_CACHED)
-    p_vkAllocateMemory(g_device, &ai, nullptr, &g_upload_memory);
-    p_vkBindBufferMemory(g_device, g_upload, g_upload_memory, 0);
-    void* p = nullptr;
-    p_vkMapMemory(g_device, g_upload_memory, 0, VK_WHOLE_SIZE, 0, &p);
-    g_upload_ptr = static_cast<uint8_t*>(p);
-    g_upload_size = size;
+    p_vkGetBufferMemoryRequirements(g_device, buffer, &req);
+    auto allocate = [&](uint32_t index) {
+        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        ai.allocationSize = req.size;
+        ai.memoryTypeIndex = index;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        if (!check(p_vkAllocateMemory(g_device, &ai, nullptr, &memory), "vkAllocateMemory (upload ring)")) return false;
+        void* mapped = nullptr;
+        if (check(p_vkMapMemory(g_device, memory, 0, VK_WHOLE_SIZE, 0, &mapped), "vkMapMemory (upload ring)")) {
+            if (check(p_vkBindBufferMemory(g_device, buffer, memory, 0), "vkBindBufferMemory (upload ring)")) {
+                out = {buffer, memory, static_cast<uint8_t*>(mapped)};
+                return true;
+            }
+            p_vkUnmapMemory(g_device, memory);
+        }
+        p_vkFreeMemory(g_device, memory, nullptr);
+        return false;
+    };
+    if (prefer_local) {
+        constexpr VkMemoryPropertyFlags flags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+                                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        for (uint32_t k = 0; k < g_memory.memoryTypeCount; ++k) {
+            const VkMemoryType& type = g_memory.memoryTypes[k];
+            // Avoid using most of a small mapped VRAM heap just for uploads.
+            if (!(req.memoryTypeBits >> k & 1u) || (type.propertyFlags & flags) != flags ||
+                g_memory.memoryHeaps[type.heapIndex].size / 4 < req.size) continue;
+            if (allocate(k)) {
+                g_upload_local = true;
+                log("nvn/vk: upload ring in mapped device-local memory (type %u)", k);
+                return true;
+            }
+        }
+    }
+    if (allocate(upload_memory_type(req.memoryTypeBits))) return true;
+    p_vkDestroyBuffer(g_device, buffer, nullptr);
+    return false;
 }
 
 bool begin(bool replay = false) {

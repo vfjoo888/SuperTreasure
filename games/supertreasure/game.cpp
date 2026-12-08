@@ -789,8 +789,33 @@ Fn g_orig_init_player_life = nullptr;
 Fn g_orig_fn_get_player_life = nullptr;
 Fn g_orig_fn_add_player_life = nullptr;
 Fn g_orig_fn_set_player_life = nullptr;
+Fn g_orig_counter_player_exe_wait = nullptr;
+Fn g_fn_game_data_holder_accessor_ctor = nullptr;
 Fn g_orig_player_damage_ctrl = nullptr;
 Fn g_orig_player_life_damage = nullptr;
+
+void hook_counter_player_exe_wait(CPU& c) {
+    if (overlay::cheat_99_lives() && g_fn_game_data_holder_accessor_ctor && valid_ptr(c.x[0]) && c.x[31] > 0x1000) {
+        const uint64_t orig_x0 = c.x[0], orig_x1 = c.x[1], orig_sp = c.x[31];
+        const uint64_t x8 = ld<uint64_t>(orig_x0 + 0x130);
+        const uint64_t scene_obj_holder = x8 ? (x8 + 0x38) : 0;
+        const uint64_t acc = orig_sp - 32;
+        st<uint64_t>(acc, 0);
+        c.x[31] = acc;
+        c.x[0] = acc;
+        c.x[1] = scene_obj_holder;
+        g_fn_game_data_holder_accessor_ctor(c);
+        const uint64_t holder = ld<uint64_t>(acc);
+        c.x[31] = orig_sp;
+        c.x[0] = orig_x0;
+        c.x[1] = orig_x1;
+        const uint64_t file = valid_ptr(holder) ? ld<uint64_t>(holder + 0x10) : 0;
+        if (valid_ptr(file)) {
+            st<int32_t>(file + 0x20, 999);
+        }
+    }
+    if (g_orig_counter_player_exe_wait) g_orig_counter_player_exe_wait(c);
+}
 
 void hook_get_player_life(CPU& c) {
     if (overlay::cheat_99_lives() && valid_ptr(c.x[0])) {
@@ -877,10 +902,16 @@ void install_cheat_hooks() {
                              &hook_fn_add_player_life, g_orig_fn_add_player_life);
     const bool l6 = hook_sym("_ZN16GameDataFunction13setPlayerLifeE22GameDataHolderAccessori",
                              &hook_fn_set_player_life, g_orig_fn_set_player_life);
+    const uint64_t acc_ctor = find_symbol("_ZN22GameDataHolderAccessorC2EPKN2al18IUseSceneObjHolderE");
+    if (acc_ctor >= main_info->base && acc_ctor - main_info->base < lm->info->text_size) {
+        g_fn_game_data_holder_accessor_ctor = lm->table[(acc_ctor - main_info->base) / 4];
+    }
+    const bool l7 = hook_sym("_ZN18CounterPlayerParts7exeWaitEv", &hook_counter_player_exe_wait,
+                             g_orig_counter_player_exe_wait);
     const bool i1 = hook_sym("_ZN19PlayerDamageControl6damageEv", &hook_player_damage_ctrl, g_orig_player_damage_ctrl);
     const bool i2 = hook_sym("_ZN17PlayerLifeControl6damageEv", &hook_player_life_damage, g_orig_player_life_damage);
-    log("supertreasure: cheat hooks installed (life=%d/%d/%d/%d/%d/%d inv=%d/%d)",
-        l1 ? 1 : 0, l2 ? 1 : 0, l3 ? 1 : 0, l4 ? 1 : 0, l5 ? 1 : 0, l6 ? 1 : 0, i1 ? 1 : 0, i2 ? 1 : 0);
+    log("supertreasure: cheat hooks installed (life=%d/%d/%d/%d/%d/%d/%d inv=%d/%d)",
+        l1 ? 1 : 0, l2 ? 1 : 0, l3 ? 1 : 0, l4 ? 1 : 0, l5 ? 1 : 0, l6 ? 1 : 0, l7 ? 1 : 0, i1 ? 1 : 0, i2 ? 1 : 0);
 }
 
 }  // namespace

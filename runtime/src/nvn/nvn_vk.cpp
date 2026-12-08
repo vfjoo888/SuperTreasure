@@ -1086,7 +1086,10 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
     // FSR 1 when the image is smaller than the window (nvn_fsr.cpp): leaves dst TRANSFER_DST, as the blit does.
     // FXAA first when on (nvn_fxaa.cpp): its output stands in for the game's image from here.
     bool aa_cropped = false;
-    GpuImage* in = src && !drawn ? fxaa_record(g_cb, *src, g_sc_extent, crop, &aa_cropped) : nullptr;
+    const uint64_t cur_frame = g_frame.load(std::memory_order_relaxed);
+    GpuImage* in = src && !drawn && !fxaa_applied_for(cur_frame)
+                       ? fxaa_record(g_cb, *src, g_sc_extent, crop, &aa_cropped)
+                       : nullptr;
     if (!in) in = src;
     const int32_t* present_crop = aa_cropped ? nullptr : crop;
     const bool upscaled = in && !drawn && fsr_record(g_cb, *in, dst, g_sc_extent, present_crop);

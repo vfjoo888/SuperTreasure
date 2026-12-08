@@ -122,9 +122,15 @@ void signal_sync(uint64_t guest) {
     if (auto* s = get<Sync>(guest)) s->serial = 0, s->job = 0, s->seq = 0, s->signaled = true;
 }
 
+thread_local bool t_skip_sync_wait = false;
+
 // NVNsyncWaitResult (const NVNsync*, u64 timeout). Always 0 (already signaled), as before: a fenced submit is waited
 // for whatever the timeout, 2 s at most (then the GPU hung and the process ends). Correct results before latency.
 void SyncWait(CPU& c) {
+    if (t_skip_sync_wait) {
+        c.x[0] = 0;
+        return;
+    }
     auto* s = get<Sync>(c.x[0]);
     if (s) wait_submits(s->seq.load(), kWaitSync);
     if (s) worker_wait(s->job);
@@ -580,5 +586,7 @@ void set_frame_cap(int fps) {
         fps == 30 || fps == 60 || fps == 72 || fps == 80 || fps == 90 || fps == 120 || fps == 144 || fps == 240 ? fps : 60;
     g_frame_cap.store(cap, std::memory_order_relaxed);
 }
+
+void set_skip_sync_wait(bool skip) { t_skip_sync_wait = skip; }
 
 }  // namespace nx::nvn

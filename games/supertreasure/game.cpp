@@ -30,6 +30,7 @@ namespace nx {
 namespace nvn {
 int frame_cap();
 void wait_submits_so_far(int site);
+void set_skip_sync_wait(bool skip);
 }  // namespace nvn
 
 namespace {
@@ -51,6 +52,10 @@ inline bool valid_ptr(uint64_t p) { return p >= 0x100000000ull; }
 // ---- Captain Toad: Treasure Tracker 1.4.2 (`main` NSO) Offsets -----------------------------------
 
 constexpr uint64_t kOffProcFrame = 0x40cbb0;                 // al::GameFrameworkNx::procFrame_()
+constexpr uint64_t kOffProcDraw = 0x40cd10;                  // al::GameFrameworkNx::procDraw_()
+constexpr uint64_t kOffWaitForGpuDone = 0x40ce90;            // al::GameFrameworkNx::waitForGpuDone_()
+constexpr uint64_t kOffPresent = 0x40cfe0;                   // al::GameFrameworkNx::present_()
+constexpr uint64_t kOffWaitVsyncEvent = 0x53a6a0;            // sead::GameFrameworkNx::waitVsyncEvent_()
 constexpr uint64_t kOffControllerMgrCalc = 0x56a310;         // sead::ControllerMgr::calc()
 constexpr uint64_t kOffGameSystemMovement = 0x26abe0;        // GameSystem::movement()
 constexpr uint64_t kOffLiveActorKitClearGfx = 0x3090c0;      // al::LiveActorKit::clearGraphicsRequest()
@@ -76,6 +81,10 @@ constexpr float kTeleportDistSq = 500.0f * 500.0f;
 constexpr float kCameraCutMinDot = 0.8660254f;  // cos(30 deg)
 
 Fn g_orig_proc_frame = nullptr;
+Fn g_orig_proc_draw = nullptr;
+Fn g_orig_wait_for_gpu_done = nullptr;
+Fn g_orig_present = nullptr;
+Fn g_orig_wait_vsync_event = nullptr;
 Fn g_orig_controller_calc = nullptr;
 Fn g_orig_game_system_movement = nullptr;
 Fn g_orig_model_drawer_draws[std::size(kModelDrawerDrawOffs)]{};
@@ -101,8 +110,13 @@ uint64_t g_report_ns = 0;
 uint64_t g_report_frames = 0;
 uint64_t g_report_ticks = 0;
 uint64_t g_prof_draw_ns = 0;
+uint64_t g_prof_draw_call_ns = 0;
+uint64_t g_prof_waitgpu_ns = 0;
+uint64_t g_prof_wait_sub_ns = 0;
 uint64_t g_prof_move_ns = 0;
+uint64_t g_prof_predraw_ns = 0;
 uint64_t g_prof_interp_ns = 0;
+uint64_t g_prof_present_ns = 0;
 
 // ---- Math & Camera Interpolation ----------------------------------------------------------------
 
@@ -506,18 +520,60 @@ void hook_proc_frame(CPU& c) {
         const double sec = double(now - g_report_ns) / 1e9;
         const double render_fps = double(g_report_frames) / sec;
         const double logic_hz = double(g_report_ticks) / sec;
-        log("supertreasure: high-fps render=%.1f fps, logic=%.1f Hz (cap=%d, proc=%.2fms, move=%.2fms, interp=%.2fms)",
+        const double inv_f = g_report_frames ? 1.0 / 1e6 / double(g_report_frames) : 0.0;
+        const double inv_t = g_report_ticks ? 1.0 / 1e6 / double(g_report_ticks) : 0.0;
+        log("supertreasure: high-fps render=%.1f fps, logic=%.1f Hz (cap=%d, proc=%.2fms, draw=%.2fms, waitgpu=%.2fms, waitsub=%.2fms, move=%.2fms, predraw=%.2fms, interp=%.2fms, pres=%.2fms)",
             render_fps, logic_hz, nvn::frame_cap(),
-            g_report_frames ? double(g_prof_draw_ns) / 1e6 / double(g_report_frames) : 0.0,
-            g_report_ticks ? double(g_prof_move_ns) / 1e6 / double(g_report_ticks) : 0.0,
-            g_report_frames ? double(g_prof_interp_ns) / 1e6 / double(g_report_frames) : 0.0);
+            double(g_prof_draw_ns) * inv_f,
+            double(g_prof_draw_call_ns) * inv_f,
+            double(g_prof_waitgpu_ns) * inv_f,
+            double(g_prof_wait_sub_ns) * inv_f,
+            double(g_prof_move_ns) * inv_t,
+            double(g_prof_predraw_ns) * inv_f,
+            double(g_prof_interp_ns) * inv_f,
+            double(g_prof_present_ns) * inv_f);
         g_prof_draw_ns = 0;
+        g_prof_draw_call_ns = 0;
+        g_prof_waitgpu_ns = 0;
+        g_prof_wait_sub_ns = 0;
         g_prof_move_ns = 0;
+        g_prof_predraw_ns = 0;
         g_prof_interp_ns = 0;
+        g_prof_present_ns = 0;
         g_report_ns = now;
         g_report_frames = 0;
         g_report_ticks = 0;
     }
+}
+
+void hook_wait_vsync_event(CPU& c) {
+    if (high_fps_interp_enabled()) return;
+    if (g_orig_wait_vsync_event) g_orig_wait_vsync_event(c);
+}
+
+void hook_wait_for_gpu_done(CPU& c) {
+    const uint64_t t0 = plat::monotonic_ns();
+    static const bool async_sync = [] {
+        const char* e = std::getenv("NX_ASYNC_SYNC_WAIT");
+        return !(e && e[0] == '0');
+    }();
+    const bool skip = async_sync && high_fps_interp_enabled();
+    if (skip) nvn::set_skip_sync_wait(true);
+    if (g_orig_wait_for_gpu_done) g_orig_wait_for_gpu_done(c);
+    if (skip) nvn::set_skip_sync_wait(false);
+    g_prof_waitgpu_ns += plat::monotonic_ns() - t0;
+}
+
+void hook_proc_draw(CPU& c) {
+    const uint64_t t0 = plat::monotonic_ns();
+    if (g_orig_proc_draw) g_orig_proc_draw(c);
+    g_prof_draw_call_ns += plat::monotonic_ns() - t0;
+}
+
+void hook_present(CPU& c) {
+    const uint64_t t0 = plat::monotonic_ns();
+    if (g_orig_present) g_orig_present(c);
+    g_prof_present_ns += plat::monotonic_ns() - t0;
 }
 
 void hook_controller_calc(CPU& c) {
@@ -526,6 +582,7 @@ void hook_controller_calc(CPU& c) {
 
 void run_pre_draw_graphics(CPU& c, uint64_t kit) {
     if (!g_fn_pre_draw_graphics || !valid_ptr(kit)) return;
+    const uint64_t t0 = plat::monotonic_ns();
     const uint64_t gfx = ld<uint64_t>(kit + 0x20);
     const uint64_t light_keeper = valid_ptr(gfx) ? ld<uint64_t>(gfx + 0x88) : 0;
     const uint64_t light_pre_pass = valid_ptr(light_keeper) ? ld<uint64_t>(light_keeper + 0x20) : 0;
@@ -537,10 +594,15 @@ void run_pre_draw_graphics(CPU& c, uint64_t kit) {
     c.x[0] = saved_x0;
 
     if (valid_ptr(light_pre_pass)) st<uint32_t>(light_pre_pass + 0x8d4, saved_light_idx);
+    g_prof_predraw_ns += plat::monotonic_ns() - t0;
 }
 
 void hook_game_system_movement(CPU& c) {
-    if (high_fps_interp_enabled()) nvn::wait_submits_so_far(0);
+    if (high_fps_interp_enabled()) {
+        const uint64_t t_ws = plat::monotonic_ns();
+        nvn::wait_submits_so_far(0);
+        g_prof_wait_sub_ns += plat::monotonic_ns() - t_ws;
+    }
     camera_restore();
     models_restore();
 
@@ -616,15 +678,19 @@ void install_high_fps_hooks() {
     const bool ok1 = install_hook(lm, kOffProcFrame, &hook_proc_frame, g_orig_proc_frame);
     const bool ok2 = install_hook(lm, kOffControllerMgrCalc, &hook_controller_calc, g_orig_controller_calc);
     const bool ok3 = install_hook(lm, kOffGameSystemMovement, &hook_game_system_movement, g_orig_game_system_movement);
+    const bool ok4 = install_hook(lm, kOffProcDraw, &hook_proc_draw, g_orig_proc_draw);
+    const bool ok5 = install_hook(lm, kOffWaitForGpuDone, &hook_wait_for_gpu_done, g_orig_wait_for_gpu_done);
+    const bool ok6 = install_hook(lm, kOffWaitVsyncEvent, &hook_wait_vsync_event, g_orig_wait_vsync_event);
+    const bool ok7 = install_hook(lm, kOffPresent, &hook_present, g_orig_present);
     int model_ok = 0;
     for (size_t i = 0; i < std::size(kModelDrawerDrawOffs); ++i) {
         if (install_hook(lm, kModelDrawerDrawOffs[i], kModelDrawerHooks[i], g_orig_model_drawer_draws[i]))
             ++model_ok;
     }
     g_hooks_installed = ok1 && ok2 && ok3 && model_ok > 0;
-    log("supertreasure: high-fps hooks installed=%d (proc=%d ctrl=%d move=%d drawers=%d/%zu)",
-        g_hooks_installed ? 1 : 0, ok1 ? 1 : 0, ok2 ? 1 : 0, ok3 ? 1 : 0, model_ok,
-        std::size(kModelDrawerDrawOffs));
+    log("supertreasure: high-fps hooks installed=%d (proc=%d ctrl=%d move=%d draw=%d waitgpu=%d vsync=%d pres=%d drawers=%d/%zu)",
+        g_hooks_installed ? 1 : 0, ok1 ? 1 : 0, ok2 ? 1 : 0, ok3 ? 1 : 0, ok4 ? 1 : 0, ok5 ? 1 : 0, ok6 ? 1 : 0,
+        ok7 ? 1 : 0, model_ok, std::size(kModelDrawerDrawOffs));
 }
 
 }  // namespace

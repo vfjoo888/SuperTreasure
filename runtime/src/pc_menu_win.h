@@ -51,6 +51,8 @@ struct PcMenuState {
     std::array<int, 4> pad_presets{{0, 0, 0, 0}};
     bool keyboard_separate = false;
     bool mouse_gyro = false;
+    bool mouse_camera = true;
+    int mouse_sensitivity = 100;
     bool cheat_99_lives = false;
     bool cheat_999_flower_coins = false;
     bool cheat_invincible = false;

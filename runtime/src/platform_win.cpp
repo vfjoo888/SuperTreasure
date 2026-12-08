@@ -388,6 +388,13 @@ static std::atomic<bool> g_keyboard_separate{false};
 static std::atomic<bool> g_mouse_gyro{false};
 static std::atomic<int> g_mouse_gyro_dx{0}, g_mouse_gyro_dy{0}, g_mouse_shake_mag{0};
 static std::atomic<bool> g_mouse_gyro_has_pos{false};
+static std::atomic<bool> g_mouse_camera{true};
+static std::atomic<bool> g_mouse_camera_paused{false};
+static std::atomic<int> g_mouse_sensitivity{100};
+static std::atomic<int> g_mouse_cam_dx{0}, g_mouse_cam_dy{0};
+static std::atomic<int> g_mouse_x{0}, g_mouse_y{0};
+static std::atomic<bool> g_mouse_left_down{false};
+static std::atomic<bool> g_raw_mouse_registered{false};
 static std::atomic<int> g_button_icons{0};
 static std::array<std::atomic<int>, 4> g_pad_left_deadzone{{{16}, {16}, {16}, {16}}};
 static std::array<std::atomic<int>, 4> g_pad_right_deadzone{{{16}, {16}, {16}, {16}}};
@@ -425,6 +432,8 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.player_devices = s.player_devices, o.pad_bindings = s.pad_bindings, o.pad_custom_mask = s.pad_custom_mask, o.pad_presets = s.pad_presets;
     o.keyboard_separate = s.keyboard_separate;
     o.mouse_gyro = s.mouse_gyro;
+    o.mouse_camera = s.mouse_camera;
+    o.mouse_sensitivity = s.mouse_sensitivity;
     o.cheat_99_lives = s.cheat_99_lives;
     o.cheat_999_flower_coins = s.cheat_999_flower_coins;
     o.cheat_invincible = s.cheat_invincible;
@@ -462,6 +471,8 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.player_devices = o.player_devices, s.pad_bindings = o.pad_bindings, s.pad_custom_mask = o.pad_custom_mask, s.pad_presets = o.pad_presets;
     s.keyboard_separate = o.keyboard_separate;
     s.mouse_gyro = o.mouse_gyro;
+    s.mouse_camera = o.mouse_camera;
+    s.mouse_sensitivity = o.mouse_sensitivity;
     s.cheat_99_lives = o.cheat_99_lives;
     s.cheat_999_flower_coins = o.cheat_999_flower_coins;
     s.cheat_invincible = o.cheat_invincible;
@@ -574,6 +585,9 @@ static void apply_metrics_settings(const PcMenuState& state) {
 static void apply_input_bindings(const PcMenuState& state) {
     g_keyboard_separate.store(state.keyboard_separate);
     g_mouse_gyro.store(state.mouse_gyro, std::memory_order_relaxed);
+    g_mouse_camera.store(state.mouse_camera, std::memory_order_relaxed);
+    if (!state.mouse_camera) g_mouse_camera_paused.store(false, std::memory_order_relaxed);
+    g_mouse_sensitivity.store(std::clamp(state.mouse_sensitivity, 10, 500), std::memory_order_relaxed);
     g_button_icons.store(std::clamp(state.button_icons, 0, 3));
     for (size_t slot = 0; slot < 4; ++slot) {
         g_pad_left_deadzone[slot].store(std::clamp(state.pad_left_deadzones[slot], 0, 34), std::memory_order_relaxed);
@@ -647,6 +661,7 @@ static void write_pc_settings_file(const std::filesystem::path& path, const PcMe
          << "\nhdr_saturation=" << s.hdr_saturation
          << "\nhdr_highlight_saturation=" << s.hdr_highlight_saturation << '\n';
     file << "keyboard_separate=" << s.keyboard_separate << "\nmouse_gyro=" << s.mouse_gyro
+         << "\nmouse_camera=" << s.mouse_camera << "\nmouse_sensitivity=" << s.mouse_sensitivity
          << "\ncheat_99_lives=" << s.cheat_99_lives
          << "\ncheat_999_flower_coins=" << s.cheat_999_flower_coins
          << "\ncheat_invincible=" << s.cheat_invincible
@@ -724,6 +739,9 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
         else if (std::sscanf(line.c_str(), "discord_rpc=%d", &value) == 1) state.discord_rpc = value != 0;
         else if (std::sscanf(line.c_str(), "keyboard_separate=%d", &value) == 1) state.keyboard_separate = value != 0;
         else if (std::sscanf(line.c_str(), "mouse_gyro=%d", &value) == 1) state.mouse_gyro = value != 0;
+        else if (std::sscanf(line.c_str(), "mouse_camera=%d", &value) == 1) state.mouse_camera = value != 0;
+        else if (std::sscanf(line.c_str(), "mouse_sensitivity=%d", &value) == 1)
+            state.mouse_sensitivity = std::clamp(value, 10, 500);
         else if (std::sscanf(line.c_str(), "cheat_99_lives=%d", &value) == 1) state.cheat_99_lives = value != 0;
         else if (std::sscanf(line.c_str(), "cheat_999_lives=%d", &value) == 1) state.cheat_99_lives = value != 0;
         else if (std::sscanf(line.c_str(), "cheat_999_flower_coins=%d", &value) == 1) state.cheat_999_flower_coins = value != 0;
@@ -1337,24 +1355,53 @@ static void toggle_fullscreen(HWND h) {
     save_pc_settings();
 }
 
+static bool mouse_camera_can_toggle() {
+    return g_mouse_camera.load(std::memory_order_relaxed) && g_window && g_window_focused.load(std::memory_order_relaxed) &&
+           !overlay::is_open() && !overlay::wants_mouse() && !overlay::wants_keyboard() && !pc_menu_open();
+}
+
+static bool mouse_camera_active() {
+    return mouse_camera_can_toggle() && !g_mouse_camera_paused.load(std::memory_order_relaxed);
+}
+
+static void ensure_raw_mouse(HWND h) {
+    if (g_raw_mouse_registered.exchange(true, std::memory_order_relaxed)) return;
+    RAWINPUTDEVICE rid{};
+    rid.usUsagePage = 0x01;  // HID_USAGE_PAGE_GENERIC
+    rid.usUsage = 0x02;      // HID_USAGE_GENERIC_MOUSE
+    rid.dwFlags = 0;
+    rid.hwndTarget = h;
+    RegisterRawInputDevices(&rid, 1, sizeof rid);
+}
+
 static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (msg == kOverlayApplyMessage) {
         std::unique_ptr<OverlayApply> a(reinterpret_cast<OverlayApply*>(l));
         apply_pc_menu(a->state, a->persist);
         return 0;
     }
+    const bool cam_active = mouse_camera_active();
+    const bool lmb_held = g_mouse_left_down.load(std::memory_order_relaxed);
     // The launcher is shown as an overlay screen while the F1 settings menu is closed. Mouse input still belongs
     // to that screen; checking is_open() here dropped every click until the in-game menu had been opened.
-    const bool mouse_gyro_active = g_mouse_gyro.load(std::memory_order_relaxed) &&
+    const bool mouse_gyro_active = !cam_active && g_mouse_gyro.load(std::memory_order_relaxed) &&
                                    g_window_focused.load(std::memory_order_relaxed) &&
                                    !overlay::is_open() && !overlay::wants_mouse() && !pc_menu_open();
-    if (msg == WM_SETCURSOR && LOWORD(l) == HTCLIENT && mouse_gyro_active) {
-        SetCursor(nullptr);
-        return TRUE;
+    if (msg == WM_SETCURSOR && LOWORD(l) == HTCLIENT) {
+        if ((cam_active && !lmb_held) || mouse_gyro_active) {
+            if (cam_active) ensure_raw_mouse(h);
+            SetCursor(nullptr);
+            return TRUE;
+        }
+        if (cam_active && lmb_held) {
+            SetCursor(LoadCursorA(nullptr, IDC_ARROW));
+            return TRUE;
+        }
     }
     if (overlay::enabled() && overlay::wants_mouse()) {
         ClipCursor(nullptr);
         g_mouse_gyro_has_pos.store(false, std::memory_order_relaxed);
+        g_mouse_left_down.store(false, std::memory_order_relaxed);
         switch (msg) {
             case WM_MOUSEMOVE:
                 overlay::mouse_move(float(GET_X_LPARAM(l)), float(GET_Y_LPARAM(l)));
@@ -1368,6 +1415,39 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             case WM_MOUSEWHEEL:
                 overlay::mouse_wheel(float(GET_WHEEL_DELTA_WPARAM(w)) / float(WHEEL_DELTA));
                 return 0;
+        }
+    } else if (msg == WM_INPUT && cam_active && !lmb_held) {
+        RAWINPUT ri{};
+        UINT sz = sizeof ri;
+        if (GetRawInputData(reinterpret_cast<HRAWINPUT>(l), RID_INPUT, &ri, &sz, sizeof(RAWINPUTHEADER)) != UINT(-1) &&
+            ri.header.dwType == RIM_TYPEMOUSE && !(ri.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+            g_mouse_cam_dx.fetch_add(int(ri.data.mouse.lLastX), std::memory_order_relaxed);
+            g_mouse_cam_dy.fetch_add(int(ri.data.mouse.lLastY), std::memory_order_relaxed);
+        }
+        return DefWindowProcW(h, msg, w, l);
+    } else if (msg == WM_MOUSEMOVE && cam_active) {
+        ensure_raw_mouse(h);
+        const int mx = GET_X_LPARAM(l), my = GET_Y_LPARAM(l);
+        if (!lmb_held) {
+            RECT cr{};
+            if (GetClientRect(h, &cr)) {
+                POINT tl{cr.left, cr.top}, br{cr.right, cr.bottom};
+                ClientToScreen(h, &tl);
+                ClientToScreen(h, &br);
+                RECT clip{tl.x, tl.y, br.x, br.y};
+                ClipCursor(&clip);
+                const int cx = (cr.right - cr.left) / 2, cy = (cr.bottom - cr.top) / 2;
+                if (cx > 0 && cy > 0 && (mx != cx || my != cy)) {
+                    POINT pt{cx, cy};
+                    ClientToScreen(h, &pt);
+                    SetCursorPos(pt.x, pt.y);
+                }
+                g_mouse_x.store(cx, std::memory_order_relaxed);
+                g_mouse_y.store(cy, std::memory_order_relaxed);
+            }
+        } else {
+            g_mouse_x.store(mx, std::memory_order_relaxed);
+            g_mouse_y.store(my, std::memory_order_relaxed);
         }
     } else if (msg == WM_MOUSEMOVE && mouse_gyro_active) {
         RECT cr{};
@@ -1397,9 +1477,61 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             s_last_x = mx;
             s_last_y = my;
         }
-    } else if (msg == WM_KILLFOCUS || pc_menu_open() || !mouse_gyro_active) {
-        if (msg == WM_KILLFOCUS || pc_menu_open()) ClipCursor(nullptr);
+    } else if (msg == WM_MOUSEMOVE && !cam_active && !mouse_gyro_active) {
+        g_mouse_x.store(GET_X_LPARAM(l), std::memory_order_relaxed);
+        g_mouse_y.store(GET_Y_LPARAM(l), std::memory_order_relaxed);
+    } else if (msg == WM_LBUTTONDOWN && !overlay::wants_mouse() && !pc_menu_open()) {
+        g_mouse_x.store(GET_X_LPARAM(l), std::memory_order_relaxed);
+        g_mouse_y.store(GET_Y_LPARAM(l), std::memory_order_relaxed);
+        g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+        g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+        g_mouse_left_down.store(true, std::memory_order_relaxed);
+        if (cam_active) SetCursor(LoadCursorA(nullptr, IDC_ARROW));
+    } else if (msg == WM_LBUTTONUP) {
+        const bool was_down = g_mouse_left_down.exchange(false, std::memory_order_relaxed);
+        if (was_down && cam_active) {
+            g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+            g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+            RECT cr{};
+            if (GetClientRect(h, &cr)) {
+                const int cx = (cr.right - cr.left) / 2, cy = (cr.bottom - cr.top) / 2;
+                POINT pt{cx, cy};
+                ClientToScreen(h, &pt);
+                SetCursorPos(pt.x, pt.y);
+                g_mouse_x.store(cx, std::memory_order_relaxed);
+                g_mouse_y.store(cy, std::memory_order_relaxed);
+            }
+            SetCursor(nullptr);
+        }
+    } else if (msg == WM_MBUTTONDOWN && mouse_camera_can_toggle()) {
+        const bool paused = !g_mouse_camera_paused.load(std::memory_order_relaxed);
+        g_mouse_camera_paused.store(paused, std::memory_order_relaxed);
+        g_mouse_left_down.store(false, std::memory_order_relaxed);
+        g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+        g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+        if (paused) {
+            ClipCursor(nullptr);
+            SetCursor(LoadCursorA(nullptr, IDC_ARROW));
+        } else {
+            RECT cr{};
+            if (GetClientRect(h, &cr)) {
+                const int cx = (cr.right - cr.left) / 2, cy = (cr.bottom - cr.top) / 2;
+                POINT pt{cx, cy};
+                ClientToScreen(h, &pt);
+                SetCursorPos(pt.x, pt.y);
+                g_mouse_x.store(cx, std::memory_order_relaxed);
+                g_mouse_y.store(cy, std::memory_order_relaxed);
+            }
+            SetCursor(nullptr);
+        }
+    } else if (msg == WM_KILLFOCUS || pc_menu_open() || (!cam_active && !mouse_gyro_active)) {
+        if (msg == WM_KILLFOCUS || pc_menu_open()) {
+            ClipCursor(nullptr);
+            g_mouse_left_down.store(false, std::memory_order_relaxed);
+        }
         g_mouse_gyro_has_pos.store(false, std::memory_order_relaxed);
+        g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+        g_mouse_cam_dy.store(0, std::memory_order_relaxed);
     }
     if (overlay::enabled() && overlay::wants_mouse()) {
         switch (msg) {
@@ -2377,6 +2509,39 @@ void read_pad(PadState& p) {
     if (mapped.ly) p.ly = mapped.ly;
     if (mapped.rx) p.rx = mapped.rx;
     if (mapped.ry) p.ry = mapped.ry;
+    if (mouse_camera_active() && !g_mouse_left_down.load(std::memory_order_relaxed)) {
+        const int dx = g_mouse_cam_dx.exchange(0, std::memory_order_relaxed);
+        const int dy = g_mouse_cam_dy.exchange(0, std::memory_order_relaxed);
+        if (dx != 0 || dy != 0) {
+            const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
+            const float dlen = std::sqrt(float(dx) * float(dx) + float(dy) * float(dy));
+            if (dlen >= 1.5f) {
+                const float scale = (float(kStickMax) / 28.0f) * sens;
+                constexpr float kMinStick = float(kStickMax) * 0.12f;
+                const float out_mag = std::min(float(kStickMax), kMinStick + dlen * scale);
+                p.rx = int32_t(std::clamp(int64_t(p.rx) + std::lround((float(dx) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+                p.ry = int32_t(std::clamp(int64_t(p.ry) + std::lround((-float(dy) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+            }
+        }
+    } else {
+        g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+        g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+    }
+}
+
+bool read_touch(TouchPoint& out) {
+    out = {};
+    if (!g_mouse_left_down.load(std::memory_order_relaxed) || pc_menu_open() || !g_window) return false;
+    RECT client{};
+    if (!GetClientRect(g_window, &client)) return false;
+    const int cw = std::max(1, int(client.right - client.left));
+    const int ch = std::max(1, int(client.bottom - client.top));
+    const int mx = g_mouse_x.load(std::memory_order_relaxed);
+    const int my = g_mouse_y.load(std::memory_order_relaxed);
+    out.down = true;
+    out.x = std::clamp(mx * 1280 / cw, 0, 1279);
+    out.y = std::clamp(my * 720 / ch, 0, 719);
+    return true;
 }
 
 // ---- audio: XAudio2 -------------------------------------------------------------------------------------------

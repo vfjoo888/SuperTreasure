@@ -458,9 +458,29 @@ void GetDebugPadState(CPU& c) {  // (DebugPadState* out)
     c.x[0] = 0;
 }
 void GetTouchScreenState(CPU& c) {  // (TouchScreenState<N>* out)
+    static bool was_down = false;
     if (c.x[0]) {
         st<int64_t>(c.x[0], int64_t(++g_sampling));
-        st<int32_t>(c.x[0] + 8, 0);
+        TouchPoint tp{};
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+        if (!overlay::is_open() && !overlay::wants_keyboard()) read_touch(tp);
+#endif
+        if (tp.down) {
+            st<int32_t>(c.x[0] + 8, 1);  // count = 1
+            const uint64_t t = c.x[0] + 0x10;
+            st<int64_t>(t + 0x00, 16666667);               // deltaTime
+            st<uint32_t>(t + 0x08, was_down ? 0u : 1u);    // attributes: Start on press
+            st<uint32_t>(t + 0x0c, 0u);                    // fingerId
+            st<int32_t>(t + 0x10, tp.x);
+            st<int32_t>(t + 0x14, tp.y);
+            st<int32_t>(t + 0x18, 16);
+            st<int32_t>(t + 0x1c, 16);
+            st<int32_t>(t + 0x20, 0);
+            was_down = true;
+        } else {
+            st<int32_t>(c.x[0] + 8, 0);
+            was_down = false;
+        }
     }
     c.x[0] = 0;
 }

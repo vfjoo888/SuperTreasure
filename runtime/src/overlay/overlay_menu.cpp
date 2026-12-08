@@ -1508,6 +1508,22 @@ void controls(MenuContext& c, const Labels& l) {
         if (rows::toggle(kMouseGyroText[lang][0], &s.mouse_gyro, kDefaults.mouse_gyro, kMouseGyroText[lang][1]))
             settings_changed(true);
     }
+    {
+        constexpr const char* kMouseCamText[2][4] = {
+            {"Mouse camera (LMB pointer)", "Move the mouse to rotate the camera. Hold Left Mouse Button to control the pointer (Middle-click toggles capture).",
+             "Mouse sensitivity", "How fast moving the mouse rotates the camera."},
+            {"Telecamera con mouse (LMB puntatore)", "Muovi il mouse per ruotare la telecamera. Tieni premuto il tasto sinistro per controllare il puntatore (clic centrale blocca/sblocca).",
+             "Sensibilità mouse", "Velocità con cui il movimento del mouse ruota la telecamera."},
+        };
+        const int ml = (lang == 1) ? 1 : 0;
+        if (rows::toggle(kMouseCamText[ml][0], &s.mouse_camera, kDefaults.mouse_camera, kMouseCamText[ml][1]))
+            settings_changed(true);
+        rows::indent(1);
+        if (!s.mouse_camera) rows::disable_next();
+        if (rows::integer(kMouseCamText[ml][2], &s.mouse_sensitivity, 10, 500, 10, kDefaults.mouse_sensitivity, "%d%%", kMouseCamText[ml][3]))
+            settings_changed(true);
+        rows::indent(-1);
+    }
     if (rows::integer(kCommon[lang][8], &s.rumble, 0, 100, 10, kDefaults.rumble, "%d%%", translated_desc(desc::rumble, lang))) settings_changed(true);
     {
         constexpr const char* kDeadzoneText[13][4] = {
@@ -1658,6 +1674,8 @@ void controls(MenuContext& c, const Labels& l) {
             s.pad_presets = kDefaults.pad_presets;
             s.button_icons = kDefaults.button_icons;
             s.mouse_gyro = kDefaults.mouse_gyro;
+            s.mouse_camera = kDefaults.mouse_camera;
+            s.mouse_sensitivity = kDefaults.mouse_sensitivity;
             s.rumble = kDefaults.rumble;
             s.pad_left_deadzones = kDefaults.pad_left_deadzones;
             s.pad_right_deadzones = kDefaults.pad_right_deadzones;

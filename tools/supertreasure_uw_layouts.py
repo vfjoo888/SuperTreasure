@@ -173,6 +173,31 @@ SKIP_WIDEN_NAMES = {
 }
 
 
+def shift_control_guide_pages(b: bytes, page_mult: float) -> bytes:
+    """Push off-screen carousel pages (at +/-1280, +2560) further out so they stay hidden in ultrawide."""
+    out = bytearray(b)
+    pages = {'Page_1PHandheld', 'Page_2PShare', 'Page_2PJ1', 'Page_2PJ2'}
+    for o, t, _ in flyt_sections(out):
+        if t != b'pan1':
+            continue
+        nm = pane_name(out, o)
+        if nm in pages:
+            px = struct.unpack_from('<f', out, o + 0x2C)[0]
+            if abs(px) >= 1000.0:
+                struct.pack_into('<f', out, o + 0x2C, px * page_mult)
+    return bytes(out)
+
+
+def scale_control_guide_scroll_bflan(b: bytes, page_mult: float) -> bytes:
+    """Scale +/-1280 and +/-1300 scroll keyframes in PauseMenuControlGuide_ControlInfo_Scroll_*.bflan."""
+    out = bytearray(b)
+    for off in range(0, len(out) - 4, 2):
+        val = struct.unpack_from('<f', out, off)[0]
+        if abs(abs(val) - 1280.0) < 1.0 or abs(abs(val) - 1300.0) < 1.0:
+            struct.pack_into('<f', out, off, val * page_mult)
+    return bytes(out)
+
+
 def widen_full_panes(b: bytes, factor: float, explicit_names: tuple[str, ...] = ('ParEdgeGlow',)) -> bytes:
     """Widen centered full-screen background/bar/fade panes to match the target aspect ratio."""
     out = bytearray(b)
@@ -297,18 +322,24 @@ def process_szs(src_path: str, dst_path: str, aspect_key: str, factor: float, fn
     bg_scale = factor * 1.03 if factor > 1.0 else factor
     file_anchors = ANCHOR_RULES.get(fn, {})
     half_shift = 640.0 * (factor - 1.0)
+    page_mult = 2.0 if (fn == 'PauseMenuControlGuide.szs' and factor > 1.0) else 1.0
     ly_repl: dict[str, bytes] = {}
     for bname, _, s, e in sarc_nodes(lyarc):
-        if not bname.endswith('.bflyt'):
-            continue
         orig = lyarc[s:e]
-        mod = orig
-        if bname in file_anchors:
-            targets = tuple((pname, sign * half_shift) for pname, sign in file_anchors[bname])
-            mod = wrap_panes(mod, targets)
-        mod = widen_full_panes(mod, bg_scale)
-        if mod != orig:
-            ly_repl[bname] = mod
+        if bname.endswith('.bflyt'):
+            mod = orig
+            if bname in file_anchors:
+                targets = tuple((pname, sign * half_shift) for pname, sign in file_anchors[bname])
+                mod = wrap_panes(mod, targets)
+            if page_mult != 1.0:
+                mod = shift_control_guide_pages(mod, page_mult)
+            mod = widen_full_panes(mod, bg_scale)
+            if mod != orig:
+                ly_repl[bname] = mod
+        elif page_mult != 1.0 and bname.endswith('.bflan') and 'ControlInfo_Scroll_' in bname:
+            mod = scale_control_guide_scroll_bflan(orig, page_mult)
+            if mod != orig:
+                ly_repl[bname] = mod
 
     if not ly_repl:
         return False

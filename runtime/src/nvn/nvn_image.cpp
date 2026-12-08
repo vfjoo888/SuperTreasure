@@ -57,7 +57,7 @@ float render_scale_for(const Texture& texture) {
         texture.uw ? std::max(1u, uint32_t(std::lround(double(texture.width) / double(uw_factor()))))
                    : texture.width;
     const int64_t ratio_width = int64_t(base_width) * 9, ratio_height = int64_t(texture.height) * 16;
-    const int64_t tol = std::max<int64_t>(16, int64_t(texture.height) / 4);
+    const int64_t tol = std::max<int64_t>(16, (int64_t(texture.height) * 3) / 2);
     const bool wide = texture.uw || std::abs(ratio_width - ratio_height) <= tol;
     const bool is_wonder = nx::game::kInfo.program_id == 0x010015100B514000ull;
     const bool shadow_depth =
@@ -67,15 +67,23 @@ float render_scale_for(const Texture& texture) {
             : (eligible && !wide && texture.levels <= 1 && format_aspect(texture.format) != 0 &&
                texture.width >= 256 && texture.height >= 256);
     const float shadow_mult = float(shadow_scale_multiplier());
-    if (!target_width) return shadow_depth ? shadow_mult : 1.0f;  // Original / dynamic
+    auto capped_shadow_scale = [&] {
+        const uint32_t max_side = std::max(texture.width, texture.height);
+        const float cap = max_side > 0 ? std::max(1.0f, 4096.0f / float(max_side)) : shadow_mult;
+        return std::min(shadow_mult, cap);
+    };
+    if (!target_width) return shadow_depth ? capped_shadow_scale() : 1.0f;  // Original / dynamic
     static float scene_scale = 0.0f;  // the last full-size game target determines scale for its smaller post passes
     if (scene_scale == 0.0f) scene_scale = float(target_width) / 1920.0f;
     if (eligible && wide && (texture.flags & 0x8) && base_width >= 1280) {
         scene_scale = float(target_width) / float(base_width);
         return scene_scale;
     }
-    if (shadow_depth) return scene_scale * shadow_mult;
-    if (eligible && wide) return scene_scale;
+    if (shadow_depth) return capped_shadow_scale();
+    // Keep small post-process blur/bloom/glare targets at 1x scale to save fillrate and avoid dot-grid halos.
+    const bool small_blur_rt =
+        (texture.format == 0x3f) && (base_width <= 480 || (base_width <= 960 && texture.levels >= 4));
+    if (eligible && wide && !small_blur_rt) return scene_scale;
     return 1.0f;
 }
 

@@ -4,7 +4,9 @@
 //   mode 2: SMAA 1x (3 compute passes: smaa_edge.comp -> smaa_weight.comp -> smaa_blend.comp)
 // Output is an RGBA8 image of the game image's own size, which the present then upscales (FSR 1, nvn_fsr.cpp)
 // or blits instead of the game's image. NX_AA=0|1|2 (or off|fxaa|smaa) or NX_FXAA=0|1 overrides the setting.
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -36,6 +38,7 @@ uint32_t g_next = 0;
 GpuImage g_out;
 GpuImage g_edges;
 GpuImage g_weights;
+GpuImage g_down;
 bool g_failed = false;
 
 int forced_mode() {
@@ -157,7 +160,7 @@ void drop_output() {
     drop_img(g_weights);
 }
 
-bool make_rgba8(GpuImage& dst, uint32_t w, uint32_t h) {
+bool make_rgba8(GpuImage& dst, uint32_t w, uint32_t h, VkImageUsageFlags extra_usage = 0) {
     VkDevice d = vk_device();
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ci.imageType = VK_IMAGE_TYPE_2D;
@@ -165,7 +168,7 @@ bool make_rgba8(GpuImage& dst, uint32_t w, uint32_t h) {
     ci.extent = {w, h, 1};
     ci.mipLevels = ci.arrayLayers = 1;
     ci.samples = VK_SAMPLE_COUNT_1_BIT;
-    ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | extra_usage;
     if (p_vkCreateImage(d, &ci, nullptr, &dst.image) != VK_SUCCESS) return false;
     VkMemoryRequirements req{};
     p_vkGetImageMemoryRequirements(d, dst.image, &req);
@@ -184,6 +187,15 @@ bool make_rgba8(GpuImage& dst, uint32_t w, uint32_t h) {
     dst.width = w, dst.height = h;
     dst.mutable_format = false;
     return true;
+}
+
+bool ensure_downscale(uint32_t w, uint32_t h) {
+    if (g_down.image && g_down.width == w && g_down.height == h) return true;
+    if (g_down.image) {
+        p_vkDeviceWaitIdle(vk_device());
+        drop_img(g_down);
+    }
+    return make_rgba8(g_down, w, h, VK_IMAGE_USAGE_TRANSFER_DST_BIT);
 }
 
 bool ensure_output(uint32_t w, uint32_t h, bool need_smaa) {
@@ -240,22 +252,63 @@ void set_aa_mode(int mode) {
     g_mode.store(mode, std::memory_order_relaxed);
 }
 
-GpuImage* fxaa_record(VkCommandBuffer cb, GpuImage& src) {
+GpuImage* fxaa_record(VkCommandBuffer cb, GpuImage& src, VkExtent2D dst_extent,
+                      const int32_t* crop, bool* cropped_out) {
+    if (cropped_out) *cropped_out = false;
     const int mode = forced_mode() >= 0 ? forced_mode() : g_mode.load(std::memory_order_relaxed);
     if (mode == 0) return nullptr;
     // RGBA8 sources only (the game's final image); sRGB ones are left alone rather than filtered in the wrong space.
     if (src.format != VK_FORMAT_R8G8B8A8_UNORM && src.format != VK_FORMAT_B8G8R8A8_UNORM) return nullptr;
     const bool smaa = mode == 2;
-    if (!init() || !ensure_output(src.width, src.height, smaa)) return nullptr;
+    if (!init()) return nullptr;
+
+    // Compute source crop rectangle in host pixels.
+    int32_t x0 = 0, y0 = 0, x1 = int32_t(src.width), y1 = int32_t(src.height);
+    const uint32_t logical_width = src.logical_width ? src.logical_width : src.width;
+    const uint32_t logical_height = src.logical_height ? src.logical_height : src.height;
+    if (crop && crop[2] > 0 && crop[3] > 0 && crop[0] + crop[2] <= int32_t(logical_width) &&
+        crop[1] + crop[3] <= int32_t(logical_height)) {
+        const float scale_x = float(src.width) / float(logical_width);
+        const float scale_y = float(src.height) / float(logical_height);
+        x0 = int32_t(std::lround(crop[0] * scale_x));
+        y0 = int32_t(std::lround(crop[1] * scale_y));
+        x1 = int32_t(std::lround((crop[0] + crop[2]) * scale_x));
+        y1 = int32_t(std::lround((crop[1] + crop[3]) * scale_y));
+    }
+    const uint32_t sw = uint32_t(std::max(1, x1 - x0));
+    const uint32_t sh = uint32_t(std::max(1, y1 - y0));
+
+    // When supersampling (source larger than swapchain), blit down to swapchain resolution first so
+    // FXAA/SMAA runs at display resolution instead of e.g. 4K (4x fewer pixels on 1080p).
+    GpuImage* aa_src = &src;
+    if (dst_extent.width > 0 && dst_extent.height > 0 && sw > dst_extent.width && sh > dst_extent.height) {
+        if (ensure_downscale(dst_extent.width, dst_extent.height)) {
+            transition(cb, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            transition(cb, g_down, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            VkImageBlit blit{};
+            blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            blit.srcOffsets[0] = {x0, y0, 0};
+            blit.srcOffsets[1] = {x1, y1, 1};
+            blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            blit.dstOffsets[1] = {int32_t(dst_extent.width), int32_t(dst_extent.height), 1};
+            p_vkCmdBlitImage(cb, src.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_down.image,
+                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+            aa_src = &g_down;
+            if (cropped_out) *cropped_out = true;
+        }
+    }
+
+    const uint32_t w = aa_src->width, h = aa_src->height;
+    if (!ensure_output(w, h, smaa)) return nullptr;
 
     const uint32_t slot = g_next++ % kRing;
-    const float inv[2] = {1.0f / float(src.width), 1.0f / float(src.height)};
-    const uint32_t gx = (src.width + 7) / 8, gy = (src.height + 7) / 8;
+    const float inv[2] = {1.0f / float(w), 1.0f / float(h)};
+    const uint32_t gx = (w + 7) / 8, gy = (h + 7) / 8;
 
     if (!smaa) {
         VkDescriptorSet set = g_sets[slot];
-        write_set2(set, src.view, g_out.view);
-        transition(cb, src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        write_set2(set, aa_src->view, g_out.view);
+        transition(cb, *aa_src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         transition(cb, g_out, VK_IMAGE_LAYOUT_GENERAL);
         p_vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_fxaa_pipe);
         p_vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_layout, 0, 1, &set, 0, nullptr);
@@ -265,12 +318,12 @@ GpuImage* fxaa_record(VkCommandBuffer cb, GpuImage& src) {
         VkDescriptorSet s_edge = g_sets[slot];
         VkDescriptorSet s_weight = g_weight_sets[slot];
         VkDescriptorSet s_blend = g_blend_sets[slot];
-        write_set2(s_edge, src.view, g_edges.view);
+        write_set2(s_edge, aa_src->view, g_edges.view);
         write_set2(s_weight, g_edges.view, g_weights.view);
-        write_set3(s_blend, src.view, g_weights.view, g_out.view);
+        write_set3(s_blend, aa_src->view, g_weights.view, g_out.view);
 
-        // Pass 1: Edge detection (src -> g_edges)
-        transition(cb, src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        // Pass 1: Edge detection (aa_src -> g_edges)
+        transition(cb, *aa_src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         transition(cb, g_edges, VK_IMAGE_LAYOUT_GENERAL);
         p_vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_smaa_edge_pipe);
         p_vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_layout, 0, 1, &s_edge, 0, nullptr);
@@ -285,7 +338,7 @@ GpuImage* fxaa_record(VkCommandBuffer cb, GpuImage& src) {
         p_vkCmdPushConstants(cb, g_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof inv, inv);
         p_vkCmdDispatch(cb, gx, gy, 1);
 
-        // Pass 3: Neighborhood blending (src + g_weights -> g_out)
+        // Pass 3: Neighborhood blending (aa_src + g_weights -> g_out)
         transition(cb, g_weights, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         transition(cb, g_out, VK_IMAGE_LAYOUT_GENERAL);
         p_vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_smaa_blend_pipe);
@@ -295,20 +348,30 @@ GpuImage* fxaa_record(VkCommandBuffer cb, GpuImage& src) {
     }
 
     // Read next by FSR (sampled) or the blit (transfer): the transition there orders it.
-    g_out.logical_width = src.logical_width, g_out.logical_height = src.logical_height;
+    if (aa_src == &g_down) {
+        g_out.logical_width = w;
+        g_out.logical_height = h;
+    } else {
+        g_out.logical_width = src.logical_width;
+        g_out.logical_height = src.logical_height;
+    }
     g_out.uw = src.uw;
     static int logged_mode = 0;
-    if (logged_mode != mode) {
+    static uint32_t logged_w = 0, logged_h = 0;
+    if (logged_mode != mode || logged_w != w || logged_h != h) {
         logged_mode = mode;
-        log("nvn/vk: %s on the presented image (%ux%u)", smaa ? "SMAA" : "FXAA", src.width, src.height);
+        logged_w = w;
+        logged_h = h;
+        log("nvn/vk: %s on the presented image (%ux%u)", smaa ? "SMAA" : "FXAA", w, h);
     }
     return &g_out;
 }
 
 void fxaa_release() {
-    if (!g_out.image && !g_edges.image && !g_weights.image) return;
+    if (!g_out.image && !g_edges.image && !g_weights.image && !g_down.image) return;
     p_vkDeviceWaitIdle(vk_device());
     drop_output();
+    drop_img(g_down);
 }
 
 }  // namespace nx::nvn

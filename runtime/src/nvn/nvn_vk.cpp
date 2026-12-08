@@ -1015,9 +1015,11 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
     bool drawn = src && present_pass_record(g_cb, *src, crop, index);  // nvn_present.cpp: leaves dst PRESENT_SRC
     // FSR 1 when the image is smaller than the window (nvn_fsr.cpp): leaves dst TRANSFER_DST, as the blit does.
     // FXAA first when on (nvn_fxaa.cpp): its output stands in for the game's image from here.
-    GpuImage* in = src && !drawn ? fxaa_record(g_cb, *src) : nullptr;
+    bool aa_cropped = false;
+    GpuImage* in = src && !drawn ? fxaa_record(g_cb, *src, g_sc_extent, crop, &aa_cropped) : nullptr;
     if (!in) in = src;
-    const bool upscaled = in && !drawn && fsr_record(g_cb, *in, dst, g_sc_extent, crop);
+    const int32_t* present_crop = aa_cropped ? nullptr : crop;
+    const bool upscaled = in && !drawn && fsr_record(g_cb, *in, dst, g_sc_extent, present_crop);
     if (in && !drawn && !upscaled) transition(g_cb, *in, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     if (!drawn) transition(g_cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     if (in && !drawn && !upscaled) {
@@ -1027,14 +1029,15 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         // nvnWindowSetCrop is in guest pixels; convert its rectangle to the upscaled Vulkan image.
         const uint32_t logical_width = in->logical_width ? in->logical_width : in->width;
         const uint32_t logical_height = in->logical_height ? in->logical_height : in->height;
-        if (crop && crop[2] > 0 && crop[3] > 0 && crop[0] + crop[2] <= int32_t(logical_width) &&
-            crop[1] + crop[3] <= int32_t(logical_height)) {
+        if (present_crop && present_crop[2] > 0 && present_crop[3] > 0 &&
+            present_crop[0] + present_crop[2] <= int32_t(logical_width) &&
+            present_crop[1] + present_crop[3] <= int32_t(logical_height)) {
             const float scale_x = float(in->width) / float(logical_width);
             const float scale_y = float(in->height) / float(logical_height);
-            const int32_t x0 = int32_t(std::lround(crop[0] * scale_x));
-            const int32_t y0 = int32_t(std::lround(crop[1] * scale_y));
-            const int32_t x1 = int32_t(std::lround((crop[0] + crop[2]) * scale_x));
-            const int32_t y1 = int32_t(std::lround((crop[1] + crop[3]) * scale_y));
+            const int32_t x0 = int32_t(std::lround(present_crop[0] * scale_x));
+            const int32_t y0 = int32_t(std::lround(present_crop[1] * scale_y));
+            const int32_t x1 = int32_t(std::lround((present_crop[0] + present_crop[2]) * scale_x));
+            const int32_t y1 = int32_t(std::lround((present_crop[1] + present_crop[3]) * scale_y));
             blit.srcOffsets[0] = {x0, y0, 0}, blit.srcOffsets[1] = {x1, y1, 1};
         }
         blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};

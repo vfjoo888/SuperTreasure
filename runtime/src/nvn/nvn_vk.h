@@ -69,7 +69,8 @@ void fsr_release();      // the swapchain goes away
 // nvn_fxaa.cpp: Post-process anti-aliasing on the presented image (0 Off, 1 FXAA, 2 SMAA; NX_AA / NX_FXAA).
 void set_fxaa(bool on);
 void set_aa_mode(int mode);
-GpuImage* fxaa_record(VkCommandBuffer cb, GpuImage& src);  // the anti-aliased image, or null (off, or not RGBA8)
+GpuImage* fxaa_record(VkCommandBuffer cb, GpuImage& src, VkExtent2D dst_extent = {},
+                      const int32_t* crop = nullptr, bool* cropped_out = nullptr);  // the anti-aliased image, or null (off, or not RGBA8)
 void fxaa_release();
 // nvn_sampler.cpp: the player's anisotropic filtering (0 the game's, 2..16); read at the first sampler (a restart).
 void set_anisotropy(int level);

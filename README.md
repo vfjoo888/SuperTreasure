@@ -45,23 +45,21 @@
 
 ## Performance & Testing
 
-Tested with the following hardware and maximum visual settings:
+Tested on **Windows 11** with two different GPU tiers:
 
-| Component / Setting | Value |
-| --- | --- |
-| **OS** | Windows 11 |
-| **GPU** | NVIDIA GeForce RTX 5060 Ti 16 GB |
-| **CPU** | AMD Ryzen 5 9600X |
-| **Resolution** | 4K |
-| **Anisotropic Filtering** | 16x |
-| **Shadow Scale** | 4x |
-| **Anti-Aliasing** | SMAA |
-| **Upscaling / Render Scale** | FSR 200% |
-
-**Results:**
-- **Average FPS:** 240 FPS
-- **1% Lows:** 210 FPS
-- **Stutter:** 0 stutter
+| Component / Setting | Dedicated GPU (4K Max) | Integrated GPU (1080p) |
+| --- | --- | --- |
+| **OS** | Windows 11 | Windows 11 |
+| **GPU** | NVIDIA GeForce RTX 5060 Ti 16 GB | AMD Ryzen 5 9600X iGPU (AMD Radeon Graphics) |
+| **CPU** | AMD Ryzen 5 9600X | AMD Ryzen 5 9600X |
+| **Resolution** | 4K | 1080p |
+| **Anisotropic Filtering** | 16x | 8x |
+| **Shadow Scale** | 4x | 2x |
+| **Anti-Aliasing** | SMAA | FXAA |
+| **Upscaling / Render Scale** | FSR 200% | FSR 175% |
+| **Average FPS** | **240 FPS** | **72 FPS** |
+| **1% Lows** | **210 FPS** | **66 FPS** |
+| **Stutter** | **0 stutter** | **0 stutter** |
 
 ---
 

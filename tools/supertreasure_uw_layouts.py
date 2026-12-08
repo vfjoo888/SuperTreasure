@@ -184,6 +184,7 @@ ANCHOR_RULES: dict[str, dict[str, tuple[tuple[str, int], ...]]] = {
             ('CheckpointCounterItem', -1),
             ('CounterItem', -1),
             ('CounterTime', 1),
+            ('GuideMenu', 1),
         ),
     },
     'CourseSelect.szs': {
@@ -191,18 +192,71 @@ ANCHOR_RULES: dict[str, dict[str, tuple[tuple[str, int], ...]]] = {
             ('GuideT01', -1),
             ('GuideT00', -1),
             ('GuideAmiibo', 1),
-            ('GuidePixelToad', 1),
+        ),
+    },
+    'ButtonPixelToad.szs': {
+        'blyt/ButtonPixelToad.bflyt': (
+            ('Mover', 1),
+        ),
+    },
+    'ButtonBack.szs': {
+        'blyt/ButtonBack.bflyt': (
+            ('Button', -1),
+        ),
+    },
+    'ButtonBackParts.szs': {
+        'blyt/ButtonBackParts.bflyt': (
+            ('Button', -1),
+        ),
+    },
+    'SeasonSelect.szs': {
+        'blyt/SeasonSelect.bflyt': (
+            ('GuideT00', -1),
+            ('GuideT01', -1),
+            ('ParButtonTrickArt', -1),
         ),
     },
     'PauseMenu.szs': {
         'blyt/PauseMenu.bflyt': (
             ('TxtStage', -1),
+            ('FrameSetting1P2P', 1),
+            ('FrameSetting', 1),
+            ('FrameSettingHelp', 1),
         ),
     },
     'TitleLogo.szs': {
         'blyt/TitleLogo.bflyt': (
             ('TxtNintendo', 1),
             ('TxtVer.', 1),
+        ),
+    },
+    'FilterAiming.szs': {
+        'blyt/FilterAiming.bflyt': (
+            ('A', 1),
+            ('B', 1),
+        ),
+    },
+    'ScreenEdgeGlowParts.szs': {
+        'blyt/ScreenEdgeGlowParts.bflyt': (
+            ('Txt1P', 1),
+            ('Txt2P', 1),
+        ),
+    },
+    'WindowMessage.szs': {
+        'blyt/WindowMessage.bflyt': (
+            ('TxtIconA', 1),
+            ('IconA', 1),
+        ),
+    },
+    'AmiiboWindowMessage.szs': {
+        'blyt/AmiiboWindowMessage.bflyt': (
+            ('TxtIconA', 1),
+            ('IconA', 1),
+        ),
+    },
+    'AmiiboGuideBoot.szs': {
+        'blyt/AmiiboGuideBoot.bflyt': (
+            ('Button', 1),
         ),
     },
 }

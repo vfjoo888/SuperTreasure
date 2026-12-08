@@ -703,6 +703,7 @@ void install_high_fps_hooks() {
 Fn g_orig_proj_set = nullptr;
 Fn g_orig_proj_c1 = nullptr;
 Fn g_orig_proj_c2 = nullptr;
+Fn g_orig_proj_update_matrix = nullptr;
 Fn g_orig_shooter_aspect = nullptr;
 
 inline void scale_proj_aspect(CPU& c) {
@@ -725,6 +726,29 @@ void hook_proj_c1(CPU& c) {
 void hook_proj_c2(CPU& c) {
     scale_proj_aspect(c);
     g_orig_proj_c2(c);
+}
+
+void hook_proj_update_matrix(CPU& c) {
+    const uint64_t out_ptr = c.x[1];
+    g_orig_proj_update_matrix(c);
+    const float k = uw_aspect_scale();
+    if (std::fabs(k - 1.0f) < 1e-4f || !valid_ptr(out_ptr)) return;
+    const float m00 = ld<float>(out_ptr + 0x00);
+    const float m11 = ld<float>(out_ptr + 0x14);
+    if (std::fabs(m00) > 1e-5f && std::fabs(m11) > 1e-5f) {
+        const float aspect = std::fabs(m11 / m00);
+        if (std::fabs(aspect - 16.0f / 9.0f) < 0.08f) {
+            st<float>(out_ptr + 0x00, m00 / k);
+            const float m02 = ld<float>(out_ptr + 0x08);
+            if (m02 != 0.0f) st<float>(out_ptr + 0x08, m02 / k);
+            static int logged = 0;
+            if (logged < 5) {
+                ++logged;
+                log("supertreasure: uw proj matrix aspect %.4f -> %.4f (m00 %.4f -> %.4f)",
+                    double(aspect), double(aspect * k), double(m00), double(m00 / k));
+            }
+        }
+    }
 }
 
 void hook_shooter_aspect(CPU& c) {
@@ -750,10 +774,12 @@ void install_ultrawide_hooks() {
     const bool p_set = hook_sym("_ZN4sead21PerspectiveProjection3setEffff", &hook_proj_set, g_orig_proj_set);
     const bool p_c1 = hook_sym("_ZN4sead21PerspectiveProjectionC1Effff", &hook_proj_c1, g_orig_proj_c1);
     const bool p_c2 = hook_sym("_ZN4sead21PerspectiveProjectionC2Effff", &hook_proj_c2, g_orig_proj_c2);
+    const bool p_upd = hook_sym("_ZNK4sead21PerspectiveProjection14doUpdateMatrixEPNS_8Matrix44IfEE",
+                                &hook_proj_update_matrix, g_orig_proj_update_matrix);
     const bool p_shoot = hook_sym("_ZN2al19SimpleCameraShooter27calcAspectRatioByScreenSizeEii", &hook_shooter_aspect,
                                   g_orig_shooter_aspect);
-    log("supertreasure: ultrawide projection hooks (set=%d c1=%d c2=%d shooter=%d, scale=%.4f)",
-        p_set ? 1 : 0, p_c1 ? 1 : 0, p_c2 ? 1 : 0, p_shoot ? 1 : 0, double(uw_aspect_scale()));
+    log("supertreasure: ultrawide projection hooks (set=%d c1=%d c2=%d upd=%d shooter=%d, scale=%.4f)",
+        p_set ? 1 : 0, p_c1 ? 1 : 0, p_c2 ? 1 : 0, p_upd ? 1 : 0, p_shoot ? 1 : 0, double(uw_aspect_scale()));
 }
 
 }  // namespace

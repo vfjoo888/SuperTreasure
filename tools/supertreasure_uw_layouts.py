@@ -161,13 +161,29 @@ def wrap_panes(b: bytes, targets: tuple[tuple[str, float], ...]) -> bytes:
     return bytes(out)
 
 
-def widen_full_panes(b: bytes, factor: float, explicit_names: tuple[str, ...] = ()) -> bytes:
+SKIP_WIDEN_NAMES = {
+    'img_1PTV',
+    'img_1PHandheld',
+    'img_2PShare',
+    'img_2PJ1',
+    'img_2PJ2',
+    'PicLight',
+    'PicLight_00',
+    'PicLight_01',
+}
+
+
+def widen_full_panes(b: bytes, factor: float, explicit_names: tuple[str, ...] = ('ParEdgeGlow',)) -> bytes:
     """Widen centered full-screen background/bar/fade panes to match the target aspect ratio."""
     out = bytearray(b)
     for o, t, _ in flyt_sections(out):
         if t not in (b'pic1', b'wnd1', b'prt1'):
             continue
         nm = pane_name(out, o)
+        if nm in SKIP_WIDEN_NAMES:
+            continue
+        if t == b'prt1' and nm not in explicit_names:
+            continue
         px = struct.unpack_from('<f', out, o + 0x2C)[0]
         w = struct.unpack_from('<f', out, o + 0x4C)[0]
         if nm in explicit_names or (w >= 1200.0 and abs(px) <= 8.0):

@@ -14,6 +14,14 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <csetjmp>
+#include <windows.h>
+#endif
+
 #include "nvn_pipeline.h"
 #include "nvn_pipeline_async.h"
 #include "nvn_shader_prepare.h"
@@ -200,8 +208,49 @@ bool warm_compute(const ShaderInfo* cs, const ProgramLayout& layout, VkShaderMod
     return true;
 }
 
+#ifdef _WIN32
+thread_local std::jmp_buf* g_seh_jmp = nullptr;
+thread_local unsigned long g_seh_exc = 0;
+
+LONG CALLBACK amd_precompile_veh(EXCEPTION_POINTERS* ep) {
+    if (g_seh_jmp && ep && ep->ExceptionRecord) {
+        const DWORD code = ep->ExceptionRecord->ExceptionCode;
+        if (code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION ||
+            code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_STACK_OVERFLOW) {
+            g_seh_exc = code;
+            std::longjmp(*g_seh_jmp, 1);
+        }
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void ensure_amd_precompile_veh() {
+    static void* veh = AddVectoredExceptionHandler(1, amd_precompile_veh);
+    (void)veh;
+}
+
+bool create_graphics_pipeline_seh(VkDevice dev, VkPipelineCache cache, const VkGraphicsPipelineCreateInfo* ci,
+                                  VkPipeline* out, VkResult* out_res, unsigned long* out_exc) {
+    ensure_amd_precompile_veh();
+    std::jmp_buf buf;
+    g_seh_jmp = &buf;
+    g_seh_exc = 0;
+    bool ok = true;
+    if (setjmp(buf) == 0) {
+        *out_res = p_vkCreateGraphicsPipelines(dev, cache, 1, ci, nullptr, out);
+    } else {
+        *out_exc = g_seh_exc;
+        *out = VK_NULL_HANDLE;
+        *out_res = VK_ERROR_UNKNOWN;
+        ok = false;
+    }
+    g_seh_jmp = nullptr;
+    return ok;
+}
+#endif
+
 bool warm_graphics(const ShaderInfo* vs, const ShaderInfo* fs, const ProgramLayout& layout,
-                   VkShaderModule vm, VkShaderModule fm) {
+                   VkShaderModule vm, VkShaderModule fm, bool amd_win) {
     if (!vs || !vm || (fs && !fm)) return false;
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
@@ -284,7 +333,22 @@ bool warm_graphics(const ShaderInfo* vs, const ShaderInfo* fs, const ProgramLayo
     ci.pDynamicState = &dy;
     ci.layout = layout.layout;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    const VkResult result = p_vkCreateGraphicsPipelines(vk_device(), pipeline_cache(), 1, &ci, nullptr, &pipeline);
+    VkResult result = VK_SUCCESS;
+#ifdef _WIN32
+    if (amd_win) {
+        unsigned long exc = 0;
+        if (!create_graphics_pipeline_seh(vk_device(), pipeline_cache(), &ci, &pipeline, &result, &exc)) {
+            log("nvn/vk: startup graphics pipeline for %s + %s crashed driver (0x%08lx), skipping",
+                vs->hash.c_str(), fs ? fs->hash.c_str() : "<no fragment>", exc);
+            return false;
+        }
+    } else {
+        result = p_vkCreateGraphicsPipelines(vk_device(), pipeline_cache(), 1, &ci, nullptr, &pipeline);
+    }
+#else
+    (void)amd_win;
+    result = p_vkCreateGraphicsPipelines(vk_device(), pipeline_cache(), 1, &ci, nullptr, &pipeline);
+#endif
     if (result != VK_SUCCESS) {
         log("nvn/vk: startup graphics pipeline for %s + %s failed (%d)", vs->hash.c_str(),
             fs ? fs->hash.c_str() : "<no fragment>", int(result));
@@ -327,6 +391,11 @@ void prepare_shader_catalog() {
     // With GPL (nvn_pipeline.cpp) the preparation makes each program's shader libraries instead of a whole pipeline:
     // its own marker, so switching modes prepares again.
     const bool gpl = vk_gpl() && !render_pass_objects();  // as gpl_program_job decides
+#ifdef _WIN32
+    const bool amd_win = props.vendorID == 0x1002;
+#else
+    const bool amd_win = false;
+#endif
     std::snprintf(marker_name, sizeof marker_name, "/shader_prepare_%s%s%04x_%04x_%08x_%016llx.done",
                   gpl ? "gpl_" : "", uw_fragcoord_x_on() ? "uw_" : "",
                   props.vendorID, props.deviceID, props.driverVersion, (unsigned long long)fingerprint);
@@ -383,16 +452,20 @@ void prepare_shader_catalog() {
         const ShaderInfo* vs = nullptr;
         const ShaderInfo* fs = nullptr;
         const ShaderInfo* cs = nullptr;
+        bool missing_stage = false;
         std::vector<const ShaderInfo*> layout_stages;
         for (uint32_t index : program.stages) {
             const ShaderInfo* info = get_info(index);
-            if (!info) continue;
+            if (!info) {
+                missing_stage = true;
+                continue;
+            }
             layout_stages.push_back(info);
             if (info->stage == ShaderStage::Vertex) vs = info;
             else if (info->stage == ShaderStage::Fragment) fs = info;
             else if (info->stage == ShaderStage::Compute) cs = info;
         }
-        if (layout_stages.empty()) { failed++; continue; }
+        if (missing_stage || layout_stages.empty()) { failed++; continue; }
         auto found = layouts.find(layout_stages);
         const ProgramLayout* layout = nullptr;
         if (found == layouts.end()) {
@@ -423,10 +496,14 @@ void prepare_shader_catalog() {
                 if (batch.size() >= 64) flush();
                 continue;
             }
+            if (!fs) {
+                failed++;
+                continue;
+            }
             const uint32_t unwritten = unwritten_inputs(vs, fs);
             const VkShaderModule vm = get_module(vi, 0), fm = fs ? get_module(fi, unwritten) : VK_NULL_HANDLE;
-            batch.push_back([vs, fs, layout, vm, fm, &compiled, &failed] {
-                (warm_graphics(vs, fs, *layout, vm, fm) ? compiled : failed)++;
+            batch.push_back([vs, fs, layout, vm, fm, amd_win, &compiled, &failed] {
+                (warm_graphics(vs, fs, *layout, vm, fm, amd_win) ? compiled : failed)++;
             });
         } else {
             failed++;

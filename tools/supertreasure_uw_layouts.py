@@ -219,7 +219,7 @@ ANCHOR_RULES: dict[str, dict[str, tuple[tuple[str, int], ...]]] = {
     'PauseMenu.szs': {
         'blyt/PauseMenu.bflyt': (
             ('TxtStage', -1),
-            ('FrameSetting1P2P', 1),
+            ('FrameSetting1P2P', -1),
             ('FrameSetting', 1),
             ('FrameSettingHelp', 1),
         ),

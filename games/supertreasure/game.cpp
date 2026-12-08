@@ -611,6 +611,8 @@ void hook_game_system_movement(CPU& c) {
         nvn::wait_submits_behind(wait_lag, 0);
         g_prof_wait_sub_ns += plat::monotonic_ns() - t_ws;
     }
+    extern void enforce_cheat_lives(uint64_t game_system);
+    enforce_cheat_lives(c.x[0]);
     camera_restore();
     models_restore();
 
@@ -791,10 +793,55 @@ Fn g_orig_fn_add_player_life = nullptr;
 Fn g_orig_fn_set_player_life = nullptr;
 Fn g_orig_counter_player_exe_wait = nullptr;
 Fn g_fn_game_data_holder_accessor_ctor = nullptr;
+Fn g_orig_game_data_holder_name = nullptr;
+Fn g_orig_game_data_file_read = nullptr;
+uint64_t g_game_data_holder = 0;
+uint64_t g_game_data_file = 0;
 Fn g_orig_player_damage_ctrl = nullptr;
 Fn g_orig_player_life_damage = nullptr;
 
+void enforce_cheat_lives(uint64_t game_system) {
+    uint64_t holder = 0;
+    if (valid_ptr(game_system)) {
+        const uint64_t seq = ld<uint64_t>(game_system + 0x10);
+        if (valid_ptr(seq)) holder = ld<uint64_t>(seq + 0xc0);
+    }
+    if (!valid_ptr(holder)) holder = g_game_data_holder;
+
+    uint64_t file = valid_ptr(holder) ? ld<uint64_t>(holder + 0x10) : 0;
+    if (!valid_ptr(file)) file = g_game_data_file;
+
+    if (valid_ptr(file)) {
+        static bool logged = false;
+        if (!logged) {
+            logged = true;
+            log("supertreasure: GameDataFile=%llx (holder=%llx) life_before=%d",
+                (unsigned long long)file, (unsigned long long)holder, ld<int32_t>(file + 0x20));
+        }
+        if (overlay::cheat_99_lives()) st<int32_t>(file + 0x20, 999);
+    }
+}
+
+void hook_game_data_holder_name(CPU& c) {
+    if (valid_ptr(c.x[0])) {
+        if (!g_game_data_holder) log("supertreasure: captured GameDataHolder=%llx", (unsigned long long)c.x[0]);
+        g_game_data_holder = c.x[0];
+    }
+    if (g_orig_game_data_holder_name) g_orig_game_data_holder_name(c);
+}
+
+void hook_game_data_file_read(CPU& c) {
+    if (valid_ptr(c.x[0])) {
+        if (!g_game_data_file) log("supertreasure: captured GameDataFile=%llx", (unsigned long long)c.x[0]);
+        g_game_data_file = c.x[0];
+    }
+    if (g_orig_game_data_file_read) g_orig_game_data_file_read(c);
+    enforce_cheat_lives(0);
+}
+
 void hook_counter_player_exe_wait(CPU& c) {
+    static bool logged = false;
+    uint64_t holder = g_game_data_holder;
     if (overlay::cheat_99_lives() && g_fn_game_data_holder_accessor_ctor && valid_ptr(c.x[0]) && c.x[31] > 0x1000) {
         const uint64_t orig_x0 = c.x[0], orig_x1 = c.x[1], orig_sp = c.x[31];
         const uint64_t x8 = ld<uint64_t>(orig_x0 + 0x130);
@@ -805,14 +852,20 @@ void hook_counter_player_exe_wait(CPU& c) {
         c.x[0] = acc;
         c.x[1] = scene_obj_holder;
         g_fn_game_data_holder_accessor_ctor(c);
-        const uint64_t holder = ld<uint64_t>(acc);
+        holder = ld<uint64_t>(acc);
         c.x[31] = orig_sp;
         c.x[0] = orig_x0;
         c.x[1] = orig_x1;
-        const uint64_t file = valid_ptr(holder) ? ld<uint64_t>(holder + 0x10) : 0;
-        if (valid_ptr(file)) {
-            st<int32_t>(file + 0x20, 999);
-        }
+    }
+    const uint64_t file = valid_ptr(holder) ? ld<uint64_t>(holder + 0x10) : 0;
+    if (!logged) {
+        logged = true;
+        log("supertreasure: CounterPlayerParts::exeWait cheat=%d holder=%llx file=%llx life_before=%d",
+            overlay::cheat_99_lives() ? 1 : 0, (unsigned long long)holder, (unsigned long long)file,
+            valid_ptr(file) ? ld<int32_t>(file + 0x20) : -1);
+    }
+    if (overlay::cheat_99_lives() && valid_ptr(file)) {
+        st<int32_t>(file + 0x20, 999);
     }
     if (g_orig_counter_player_exe_wait) g_orig_counter_player_exe_wait(c);
 }
@@ -908,10 +961,15 @@ void install_cheat_hooks() {
     }
     const bool l7 = hook_sym("_ZN18CounterPlayerParts7exeWaitEv", &hook_counter_player_exe_wait,
                              g_orig_counter_player_exe_wait);
+    const bool l8 = hook_sym("_ZNK14GameDataHolder15getSceneObjNameEv", &hook_game_data_holder_name,
+                             g_orig_game_data_holder_name);
+    const bool l9 = hook_sym("_ZN12GameDataFile14readFromStreamEPN4sead10ReadStreamEi", &hook_game_data_file_read,
+                             g_orig_game_data_file_read);
     const bool i1 = hook_sym("_ZN19PlayerDamageControl6damageEv", &hook_player_damage_ctrl, g_orig_player_damage_ctrl);
     const bool i2 = hook_sym("_ZN17PlayerLifeControl6damageEv", &hook_player_life_damage, g_orig_player_life_damage);
-    log("supertreasure: cheat hooks installed (life=%d/%d/%d/%d/%d/%d/%d inv=%d/%d)",
-        l1 ? 1 : 0, l2 ? 1 : 0, l3 ? 1 : 0, l4 ? 1 : 0, l5 ? 1 : 0, l6 ? 1 : 0, l7 ? 1 : 0, i1 ? 1 : 0, i2 ? 1 : 0);
+    log("supertreasure: cheat hooks installed (life=%d/%d/%d/%d/%d/%d/%d/%d/%d inv=%d/%d)",
+        l1 ? 1 : 0, l2 ? 1 : 0, l3 ? 1 : 0, l4 ? 1 : 0, l5 ? 1 : 0, l6 ? 1 : 0, l7 ? 1 : 0, l8 ? 1 : 0, l9 ? 1 : 0,
+        i1 ? 1 : 0, i2 ? 1 : 0);
 }
 
 }  // namespace

@@ -584,7 +584,7 @@ static void apply_metrics_settings(const PcMenuState& state) {
 
 static void apply_input_bindings(const PcMenuState& state) {
     g_keyboard_separate.store(state.keyboard_separate);
-    g_mouse_gyro.store(state.mouse_gyro, std::memory_order_relaxed);
+    g_mouse_gyro.store(false, std::memory_order_relaxed);
     g_mouse_camera.store(state.mouse_camera, std::memory_order_relaxed);
     if (!state.mouse_camera) g_mouse_camera_paused.store(false, std::memory_order_relaxed);
     g_mouse_sensitivity.store(std::clamp(state.mouse_sensitivity, 10, 500), std::memory_order_relaxed);
@@ -2515,10 +2515,9 @@ void read_pad(PadState& p) {
         if (dx != 0 || dy != 0) {
             const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
             const float dlen = std::sqrt(float(dx) * float(dx) + float(dy) * float(dy));
-            if (dlen >= 1.5f) {
-                const float scale = (float(kStickMax) / 28.0f) * sens;
-                constexpr float kMinStick = float(kStickMax) * 0.12f;
-                const float out_mag = std::min(float(kStickMax), kMinStick + dlen * scale);
+            if (dlen >= 0.5f) {
+                const float norm = std::min(1.0f, (dlen * sens) / 100.0f);
+                const float out_mag = float(kStickMax) * std::min(1.0f, 0.18f * std::min(1.0f, norm * 4.0f) + 0.82f * norm);
                 p.rx = int32_t(std::clamp(int64_t(p.rx) + std::lround((float(dx) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
                 p.ry = int32_t(std::clamp(int64_t(p.ry) + std::lround((-float(dy) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
             }

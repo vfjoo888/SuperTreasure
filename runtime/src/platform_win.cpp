@@ -64,6 +64,8 @@ namespace nx::plat {
 // ---- memory ---------------------------------------------------------------------------------------------------
 
 bool reserve(uint64_t addr, uint64_t size) {
+    if (VirtualAlloc(reinterpret_cast<void*>(addr), size, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_NOACCESS) != nullptr)
+        return true;
     return VirtualAlloc(reinterpret_cast<void*>(addr), size, MEM_RESERVE, PAGE_NOACCESS) != nullptr;
 }
 

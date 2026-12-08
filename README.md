@@ -45,7 +45,7 @@
 
 ## Quick Start (Launcher)
 
-1. Launch `SuperTreasure.exe` to open the built-in launcher.
+1. Launch `SuperTreasure-launcher.exe` to open the built-in launcher.
 2. Open **Game files** and select:
    - **ExeFS folder** (must contain `main` and `sdk` from v1.4.2; subfolders are searched automatically).
    - **RomFS folder** (must contain `ShaderData` / `StageData` from v1.4.2; subfolders are searched automatically).

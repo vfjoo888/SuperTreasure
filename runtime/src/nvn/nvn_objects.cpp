@@ -10,7 +10,10 @@
 #include <deque>
 #include <map>
 #include <set>
+#include <shared_mutex>
 #include <string>
+#include <tuple>
+#include <unordered_map>
 
 #include "nvn.h"
 #include "nvn_ultrawide.h"
@@ -221,9 +224,86 @@ void MemoryPoolMapVirtual(CPU& c) {
 }
 
 // Textures by memory pool, to find the ones a flushed range covers.
-std::map<uint64_t, std::set<uint64_t>>& pool_textures() {
-    static std::map<uint64_t, std::set<uint64_t>> m;
+struct PoolTexMap {
+    std::unordered_map<uint64_t, std::pair<uint64_t, Texture*>> by_guest;
+    std::multimap<uint64_t, std::tuple<uint64_t, uint64_t, Texture*>> by_start;
+    uint64_t max_len = 0;
+};
+
+// Pool -> textures allocated inside it (indexed by guest key and start offset for O(log N) flush range scans).
+std::unordered_map<uint64_t, PoolTexMap>& pool_textures() {
+    static std::unordered_map<uint64_t, PoolTexMap> m;
     return m;
+}
+std::unordered_map<uint64_t, uint64_t>& tex_to_pool() {
+    static std::unordered_map<uint64_t, uint64_t> m;
+    return m;
+}
+
+void pool_tex_erase(uint64_t guest) {
+    auto tp = tex_to_pool().find(guest);
+    if (tp == tex_to_pool().end()) return;
+    const uint64_t pool = tp->second;
+    tex_to_pool().erase(tp);
+    auto pm_it = pool_textures().find(pool);
+    if (pm_it == pool_textures().end()) return;
+    PoolTexMap& pm = pm_it->second;
+    auto bg = pm.by_guest.find(guest);
+    if (bg == pm.by_guest.end()) return;
+    const uint64_t start = bg->second.first;
+    auto range = pm.by_start.equal_range(start);
+    for (auto it = range.first; it != range.second; ++it) {
+        if (std::get<1>(it->second) == guest) {
+            pm.by_start.erase(it);
+            break;
+        }
+    }
+    pm.by_guest.erase(bg);
+}
+
+void pool_tex_insert(uint64_t pool, uint64_t guest, Texture* t) {
+    if (!t) return;
+    pool_tex_erase(guest);
+    tex_to_pool()[guest] = pool;
+    PoolTexMap& pm = pool_textures()[pool];
+    const uint64_t start = t->offset;
+    const uint64_t end = t->offset + t->storage_size;
+    pm.by_guest[guest] = {start, t};
+    pm.by_start.emplace(start, std::make_tuple(end, guest, t));
+    if (t->storage_size > pm.max_len) pm.max_len = t->storage_size;
+}
+
+void pool_tex_move(uint64_t old_guest, uint64_t new_guest) {
+    auto tp = tex_to_pool().find(old_guest);
+    if (tp == tex_to_pool().end()) return;
+    const uint64_t pool = tp->second;
+    auto pm_it = pool_textures().find(pool);
+    if (pm_it == pool_textures().end()) {
+        tex_to_pool().erase(tp);
+        return;
+    }
+    PoolTexMap& pm = pm_it->second;
+    auto bg = pm.by_guest.find(old_guest);
+    if (bg == pm.by_guest.end()) {
+        tex_to_pool().erase(tp);
+        return;
+    }
+    const auto [start, tex] = bg->second;
+    if (!new_guest) {
+        pool_tex_erase(old_guest);
+        return;
+    }
+    tex_to_pool().erase(tp);
+    tex_to_pool()[new_guest] = pool;
+    auto range = pm.by_start.equal_range(start);
+    for (auto it = range.first; it != range.second; ++it) {
+        if (std::get<1>(it->second) == old_guest) {
+            std::get<1>(it->second) = new_guest;
+            break;
+        }
+    }
+    pm.by_guest.erase(bg);
+    pm.by_guest[new_guest] = {start, tex};
 }
 
 // Guest memory is host memory, so buffers need nothing. Textures are copies on the GPU (untiled at first use): a
@@ -233,14 +313,17 @@ void MemoryPoolFlushMappedRange(CPU& c) {
     uint64_t pool = c.x[0], off = c.x[1], size = c.x[2];
     if (auto* p = get<MemoryPool>(pool); p && p->memory && size)
         static_buf_invalidate(p->memory + off, size);
-    std::lock_guard lk(objects_lock());
+    std::shared_lock lk(objects_lock());
     auto it = pool_textures().find(pool);
     if (it == pool_textures().end()) return;
-    for (uint64_t guest : it->second) {
-        auto o = objects().find(guest);
-        auto* t = o == objects().end() ? nullptr : dynamic_cast<Texture*>(o->second.get());
-        if (!t || t->offset >= off + size || t->offset + t->storage_size <= off) continue;
-        if (t->image) t->dirty = true;  // rendered images ignore it (nvn_pipeline.cpp)
+    const PoolTexMap& pm = it->second;
+    const uint64_t low = off > pm.max_len ? off - pm.max_len : 0;
+    for (auto cur = pm.by_start.lower_bound(low); cur != pm.by_start.end() && cur->first < off + size; ++cur) {
+        const auto& [end, guest, t] = cur->second;
+        (void)guest;
+        if (end <= off) continue;
+        if (t->image && !t->dirty.load(std::memory_order_relaxed))
+            t->dirty.store(true, std::memory_order_relaxed);  // rendered images ignore it (nvn_pipeline.cpp)
     }
 }
 // The CPU is about to read what the GPU wrote: with NX_ASYNC_GPU, compute results still in flight are waited for.
@@ -375,7 +458,7 @@ void TextureInitialize(CPU& c) {  // NVNboolean (NVNtexture*, const NVNtextureBu
     t.storage_size = texture_storage_size(c, builder);
     if (old) {
         std::lock_guard lk(objects_lock());
-        pool_textures()[t.pool].insert(guest);
+        pool_tex_insert(t.pool, guest, &t);
     }
     // Packaged (BNTX) textures were tiled offline with a block height often one step below the default
     // (docs/nvn/TILING.md). The layout the builder returns does not carry it (it reads 1 for every texture in
@@ -472,7 +555,7 @@ void TextureInitialize(CPU& c) {  // NVNboolean (NVNtexture*, const NVNtextureBu
         note_replaced(tok);
         keep_for_slots(tok);
         hand_image_to_snapshots(tok);
-        pool_textures()[t.pool].insert(tok);
+        pool_tex_insert(t.pool, tok, &t);
         publish_locked(tok, std::move(fresh));
     }
     c.x[0] = 1;
@@ -520,8 +603,7 @@ uint64_t keep_for_slots(uint64_t guest) {
         if (g_registered[kept].size() == 1) g_kept_order.push_back({kept, plat::monotonic_ns()});
     }
     g_registered.erase(guest);
-    for (auto& [pool, set] : pool_textures())
-        if (set.erase(guest) && kept) set.insert(kept);
+    pool_tex_move(guest, kept);
     return kept;
 }
 
@@ -546,7 +628,7 @@ void expire_kept() {
         g_kept_order.pop_front();
         if (!t) continue;
         g_registered.erase(key);
-        for (auto& [pool, set] : pool_textures()) set.erase(key);
+        pool_tex_erase(key);
         defer_object(std::move(o->second));
         objects().erase(o);
         g_released_kept++;
@@ -579,7 +661,7 @@ void TextureFinalize(CPU& c) {
         note_replaced(guest);  // a replay in flight keeps resolving it (#55)
         hand_image_to_snapshots(guest);
         uint64_t kept = keep_for_slots(guest);
-        for (auto& [pool, set] : pool_textures()) set.erase(guest);
+        pool_tex_erase(guest);
         expire_kept();
         if (kept) return;
         // On NVN hardware, SetRenderTargets / Copy / Clear bake the texture descriptor into the command stream at
@@ -682,7 +764,7 @@ void release_kept(uint64_t key) {
             if (d && d->textures.count(id) && d->textures[id] == key) return;  // still named
         }
     g_registered.erase(key);
-    for (auto& [pool, set] : pool_textures()) set.erase(key);
+    pool_tex_erase(key);
     if (auto o = objects().find(key); o != objects().end()) defer_object(std::move(o->second)), objects().erase(o);
     g_released_kept++;
 }

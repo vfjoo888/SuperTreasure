@@ -99,6 +99,10 @@ uint64_t submits_called() {
 
 // MemoryPoolInvalidateMappedRange / Finalize (nvn_objects.cpp): the CPU reads or frees what submits made so far use.
 void wait_submits_so_far(int site) { wait_submits(submits_called(), site); }
+void wait_submits_behind(uint64_t lag, int site) {
+    const uint64_t seq = submits_called();
+    if (seq > lag) wait_submits(seq - lag, site);
+}
 
 namespace {
 

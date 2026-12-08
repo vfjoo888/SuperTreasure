@@ -30,6 +30,7 @@ namespace nx {
 namespace nvn {
 int frame_cap();
 void wait_submits_so_far(int site);
+void wait_submits_behind(uint64_t lag, int site);
 void set_skip_sync_wait(bool skip);
 }  // namespace nvn
 
@@ -599,8 +600,12 @@ void run_pre_draw_graphics(CPU& c, uint64_t kit) {
 
 void hook_game_system_movement(CPU& c) {
     if (high_fps_interp_enabled()) {
+        static const uint64_t wait_lag = [] {
+            const char* e = std::getenv("NX_WAIT_LAG");
+            return (e && *e) ? uint64_t(std::strtoull(e, nullptr, 10)) : 1ull;
+        }();
         const uint64_t t_ws = plat::monotonic_ns();
-        nvn::wait_submits_so_far(0);
+        nvn::wait_submits_behind(wait_lag, 0);
         g_prof_wait_sub_ns += plat::monotonic_ns() - t_ws;
     }
     camera_restore();

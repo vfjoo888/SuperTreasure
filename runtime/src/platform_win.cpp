@@ -2486,6 +2486,8 @@ bool read_sixaxis(unsigned player, SixAxisState& out) {
         const int dx = g_mouse_cam_dx.exchange(0, std::memory_order_relaxed);
         const int dy = g_mouse_cam_dy.exchange(0, std::memory_order_relaxed);
         static uint64_t s_prev_ns = 0;
+        static float s_pitch_rad = 0.0f;
+        if (g_mouse_right_down.load(std::memory_order_relaxed)) s_pitch_rad = 0.0f;
         const uint64_t now = monotonic_ns();
         const float dt_s = (s_prev_ns && now > s_prev_ns)
                                ? std::clamp(float(double(now - s_prev_ns) / 1e9), 0.001f, 0.05f)
@@ -2493,10 +2495,17 @@ bool read_sixaxis(unsigned player, SixAxisState& out) {
         s_prev_ns = now;
         if (dx != 0 || dy != 0) {
             const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
-            const float scale = (0.00022f * sens) / dt_s;
+            const float turns_per_count = 0.00022f * sens;
+            const float scale = turns_per_count / dt_s;
             out.gyro[0] = -float(dy) * scale;  // pitch up/down
             out.gyro[2] = -float(dx) * scale;  // yaw left/right
+            s_pitch_rad = std::clamp(s_pitch_rad + (-float(dy) * turns_per_count) * 6.28318530718f, -1.2f, 1.2f);
         }
+        // Provide a physically consistent 1G gravity vector matching the virtual pitch so neither the game
+        // nor the SixAxis complementary filter drifts the pointer downward when the mouse is stationary.
+        out.accel[0] = 0.0f;
+        out.accel[1] = -std::sin(s_pitch_rad);
+        out.accel[2] = -std::cos(s_pitch_rad);
     }
     if (player == 0 && g_mouse_gyro.load(std::memory_order_relaxed) && !overlay::is_open() && !overlay::wants_mouse()) {
         out.connected = true;

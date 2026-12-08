@@ -1,8 +1,11 @@
 // Small services that only need to answer "yes, fine": parental controls, add-on content, logging, power.
 #include <cstdlib>
+#include <vector>
 #include "ipc.h"
 
 namespace nx {
+
+std::vector<int> aoc_indices();
 
 namespace {
 
@@ -47,8 +50,24 @@ ServiceRegistrar r_apm("apm", [] {
 
 ServiceRegistrar r_aoc("aoc:u", [] {
     return make("aoc:u", [](Service& s) {
-        s.cmds[2] = [](IpcCtx& c) { c.push<uint32_t>(0); return 0u; };  // CountAddOnContent (old)
-        s.cmds[3] = [](IpcCtx& c) { c.push<uint32_t>(0); return 0u; };  // ListAddOnContent (old)
+        s.cmds[2] = [](IpcCtx& c) {  // CountAddOnContent (old)
+            c.push<uint32_t>(uint32_t(aoc_indices().size()));
+            return 0u;
+        };
+        s.cmds[3] = [](IpcCtx& c) {  // ListAddOnContent (old)
+            uint32_t count = c.arg<uint32_t>(0);
+            uint32_t offset = c.arg<uint32_t>(4);
+            std::vector<int> ids = aoc_indices();
+            uint32_t written = 0;
+            Buffer buf = c.out_buf(0);
+            if (buf.addr) {
+                auto* dst = reinterpret_cast<int32_t*>(buf.addr);
+                uint32_t cap = std::min<uint32_t>(count, uint32_t(buf.size / 4));
+                for (size_t i = offset; i < ids.size() && written < cap; ++i) dst[written++] = ids[i];
+            }
+            c.push<uint32_t>(written);
+            return 0u;
+        };
         s.cmds[7] = [](IpcCtx& c) { c.push<uint32_t>(0); return 0u; };
         s.cmds[8] = [](IpcCtx& c) {                                       // GetAddOnContentListChangedEvent
             auto e = std::make_shared<KEvent>();

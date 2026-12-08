@@ -220,6 +220,30 @@ void MountRom(CPU& c) {
     c.x[0] = kOk;
 }
 
+fs::path aoc_dir(int index) {
+    std::error_code ec;
+    for (const fs::path& base : {data_root() / "extract" / "aoc", data_root() / "dlc"}) {
+        fs::path cand = base / std::to_string(index);
+        if (fs::is_directory(cand, ec) && !ec) return cand;
+    }
+    return {};
+}
+
+void MountAddOnContent(CPU& c) {
+    std::lock_guard lk(g_fs);
+    std::string name = cstr(c.x[0]);
+    int index = static_cast<int>(static_cast<int32_t>(c.x[1]));
+    fs::path dir = aoc_dir(index);
+    if (dir.empty()) {
+        log("fs: MountAddOnContent(%s, %d) -> not found", name.c_str(), index);
+        c.x[0] = kTargetNotFound;
+        return;
+    }
+    mount(name, dir);
+    g_rom_mounts.insert(name);
+    c.x[0] = kOk;
+}
+
 void EnsureSaveData(CPU& c) { c.x[0] = kOk; }
 
 void MountSaveData(CPU& c) {
@@ -554,6 +578,7 @@ void DeleteDirectoryRecursively(CPU& c) {
 }  // namespace
 
 NX_HLE("_ZN2nn2fs22QueryMountRomCacheSizeEPm", QueryMountRomCacheSize);
+NX_HLE("_ZN2nn2fs31QueryMountAddOnContentCacheSizeEPmi", QueryMountRomCacheSize);
 NX_HLE("_ZN2nn2fs8MountRomEPKcPvm", MountRom);
 NX_HLE("_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE", EnsureSaveData);
 NX_HLE("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", MountSaveData);
@@ -584,6 +609,7 @@ NX_HLE("_ZN2nn2fs18CreateCacheStorageEill", CreateCacheStorage);
 NX_HLE("_ZN2nn2fs18DeleteCacheStorageEi", DeleteCacheStorage);
 NX_HLE("_ZN2nn2fs17MountCacheStorageEPKci", MountCacheStorage);
 NX_HLE("_ZN2nn2fs8MountRomEPKc", MountRom);
+NX_HLE("_ZN2nn2fs17MountAddOnContentEPKciPvm", MountAddOnContent);
 NX_HLE("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvmRKNS0_10ReadOptionE", ReadFileOut);
 NX_HLE("_ZN2nn2fs18IsSaveDataExistingERKNS_7account3UidE", IsSaveDataExisting);
 NX_HLE("_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl", SetFileSize);
@@ -593,6 +619,53 @@ void add_virtual_file(const std::string& path, std::string data) {
     std::lock_guard lk(g_fs);
     g_virtual[virtual_key(nx_u8path(path))] = std::move(data);
 }
+
+std::vector<int> aoc_indices() {
+    std::vector<int> ids;
+    std::error_code ec;
+    for (const fs::path& base : {data_root() / "extract" / "aoc", data_root() / "dlc"}) {
+        if (!fs::is_directory(base, ec) || ec) continue;
+        for (const auto& entry : fs::directory_iterator(base, ec)) {
+            if (ec || !entry.is_directory(ec)) continue;
+            std::string s = entry.path().filename().string();
+            if (s.empty() || !std::all_of(s.begin(), s.end(), [](unsigned char ch) { return std::isdigit(ch); })) continue;
+            int idx = std::atoi(s.c_str());
+            if (std::find(ids.begin(), ids.end(), idx) == ids.end()) ids.push_back(idx);
+        }
+    }
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
+
+static void aoc_count(CPU& c) {
+    size_t n = aoc_indices().size();
+    log("aoc: CountAddOnContent() -> %zu", n);
+    c.x[0] = static_cast<uint64_t>(n);
+}
+
+static void aoc_list(CPU& c) {
+    uint64_t out = c.x[0];
+    int32_t offset = static_cast<int32_t>(c.x[1]);
+    int32_t count = static_cast<int32_t>(c.x[2]);
+    std::vector<int> ids = aoc_indices();
+    int32_t written = 0;
+    if (out && offset >= 0 && count > 0) {
+        for (size_t i = static_cast<size_t>(offset); i < ids.size() && written < count; ++i) {
+            st<int32_t>(out + static_cast<uint64_t>(written) * 4, static_cast<int32_t>(ids[i]));
+            ++written;
+        }
+    }
+    log("aoc: ListAddOnContent(offset=%d, count=%d) -> %d", offset, count, written);
+    c.x[0] = static_cast<uint64_t>(written);
+}
+
+static void aoc_base_id(CPU& c) { c.x[0] = 0x01009BF0072D5000ull; }
+static void aoc_noop(CPU& c) { c.x[0] = 0; }
+
+NX_HLE("_ZN2nn3aoc17CountAddOnContentEv", aoc_count);
+NX_HLE("_ZN2nn3aoc16ListAddOnContentEPiii", aoc_list);
+NX_HLE("_ZN2nn3aoc21GetAddOnContentBaseIdEv", aoc_base_id);
+NX_HLE("_ZN2nn3aoc19PrepareAddOnContentEi", aoc_noop);
 
 std::string read_game_file(const std::string& relative_to_romfs) {
     FILE* f = plat::fopen_utf8(utf8(data_root() / "extract" / "romfs" / nx_u8path(relative_to_romfs)), "rb");

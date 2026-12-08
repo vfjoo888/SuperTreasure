@@ -1540,6 +1540,17 @@ void page_files() {
     if (!pair_ok) rows::disable_next();
     if (rows::action(ready ? lt(LtSetUpAgain) : lt(LtSetUpGameFiles), "", why.c_str(), true, pair_ok && !ready))
         start_setup();
+    if (!g->dlc_info.any()) rows::disable_next();
+    const char* install_dlc_lbl = is_it ? "Installa DLC" : "Install DLCs";
+    const std::string install_dlc_desc =
+        (is_it ? "Copia i DLC rilevati nella cartella di output (non serve ricompilare il gioco).\n"
+               : "Copy the detected DLCs into the output folder (no recompilation needed).\n") +
+        dlc_summary(g->dlc_info, is_it);
+    if (rows::action(install_dlc_lbl, "", install_dlc_desc.c_str(), true, g->dlc_info.any())) {
+        install_dlcs_to_data_root(g->dlc_info);
+        refresh_input_versions();
+        g->note = dlc_summary(g->dlc_info, is_it);
+    }
     if (rows::action(lt(LtOpenDataFolder), "", (std::string(ft.open_out_desc) + cur_out).c_str(), true))
         plat::open_folder(cur_out);
     if (rows::action(lt(LtOpenScreenshotsFolder), "",

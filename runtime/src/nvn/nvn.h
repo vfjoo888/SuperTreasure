@@ -436,6 +436,7 @@ void command_memory_released(uint64_t gpu, uint64_t size);  // a pool finalized:
 void static_buf_invalidate(uint64_t host_addr, uint64_t size);  // persistent static VB/IB cache invalidation (nvn_dedup.cpp)
 // Appends to the command buffer (guest NVNcommandBuffer*) being recorded; `blob` is copied into the list.
 void record(uint64_t cmdbuf, Cmd cmd, const void* blob = nullptr, size_t size = 0);
+void record_batch(uint64_t cmdbuf, const Cmd* cmds, size_t count);
 
 // ---- the GPU (nvn_vk.cpp) -------------------------------------------------------------------------------------
 

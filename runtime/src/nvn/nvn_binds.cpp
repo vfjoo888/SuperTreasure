@@ -25,6 +25,8 @@ namespace {
 void bind_ranges(CPU& c, Cmd::Op op) {
     int32_t stage = int32_t(c.x[1]), first = int32_t(c.x[2]), count = int32_t(c.x[3]);
     static const char* terrain_trigger = std::getenv("NX_TERRAIN_BIND_TRACE");
+    Cmd batch[32];
+    size_t n = 0;
     for (int32_t k = 0; k < count && c.x[4]; k++) {
         Cmd cmd{op};
         cmd.i[0] = stage, cmd.i[1] = first + k;
@@ -39,8 +41,13 @@ void bind_ranges(CPU& c, Cmd::Op op) {
                 backtrace(c);
             }
         }
-        record(c.x[0], cmd);
+        batch[n++] = cmd;
+        if (n == std::size(batch)) {
+            record_batch(c.x[0], batch, n);
+            n = 0;
+        }
     }
+    record_batch(c.x[0], batch, n);
 }
 
 // The Deferred forms keep the array's address: the driver reads it when the commands are submitted, and Wonder fills
@@ -77,22 +84,36 @@ void BindStorageBuffers(CPU& c) { bind_ranges(c, Cmd::BindStorageBuffer); }
 
 void BindTextures(CPU& c) {
     int32_t stage = int32_t(c.x[1]), first = int32_t(c.x[2]), count = int32_t(c.x[3]);
+    Cmd batch[32];
+    size_t n = 0;
     for (int32_t k = 0; k < count && c.x[4]; k++) {
         Cmd cmd{Cmd::BindTexture};
         cmd.i[0] = stage, cmd.i[1] = first + k;
         cmd.a[0] = ld<uint64_t>(c.x[4] + 8ull * k);
-        record(c.x[0], cmd);
+        batch[n++] = cmd;
+        if (n == std::size(batch)) {
+            record_batch(c.x[0], batch, n);
+            n = 0;
+        }
     }
+    record_batch(c.x[0], batch, n);
 }
 
 void BindVertexBuffers(CPU& c) {
     int32_t first = int32_t(c.x[1]), count = int32_t(c.x[2]);
+    Cmd batch[32];
+    size_t n = 0;
     for (int32_t k = 0; k < count && c.x[3]; k++) {
         Cmd cmd{Cmd::BindVertexBuffer};
         cmd.i[0] = first + k;
         cmd.a[0] = ld<uint64_t>(c.x[3] + 16ull * k), cmd.a[1] = ld<uint64_t>(c.x[3] + 16ull * k + 8);
-        record(c.x[0], cmd);
+        batch[n++] = cmd;
+        if (n == std::size(batch)) {
+            record_batch(c.x[0], batch, n);
+            n = 0;
+        }
     }
+    record_batch(c.x[0], batch, n);
 }
 
 void SetViewports(CPU& c) {
@@ -154,12 +175,19 @@ void BindImage(CPU& c) {
 
 void BindImages(CPU& c) {
     int32_t stage = int32_t(c.x[1]), first = int32_t(c.x[2]), count = int32_t(c.x[3]);
+    Cmd batch[32];
+    size_t n = 0;
     for (int32_t k = 0; k < count && c.x[4]; k++) {
         Cmd cmd{Cmd::BindImage};
         cmd.i[0] = stage, cmd.i[1] = first + k;
         cmd.a[0] = ld<uint64_t>(c.x[4] + 8ull * k);
-        record(c.x[0], cmd);
+        batch[n++] = cmd;
+        if (n == std::size(batch)) {
+            record_batch(c.x[0], batch, n);
+            n = 0;
+        }
     }
+    record_batch(c.x[0], batch, n);
 }
 
 // DispatchCompute(cmd, int x, int y, int z); DispatchComputeIndirect(cmd, NVNbufferAddress of {u32 x, y, z}),

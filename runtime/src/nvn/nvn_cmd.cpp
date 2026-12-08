@@ -433,6 +433,18 @@ void record(uint64_t guest, Cmd cmd, const void* blob, size_t size) {
     cb->recording->cmds.push_back(cmd);
 }
 
+void record_batch(uint64_t guest, const Cmd* cmds, size_t count) {
+    if (!count) return;
+    auto* cb = get<CommandBuffer>(guest);
+    if (!cb) {
+        g_no_cb += count;
+        return;
+    }
+    std::lock_guard lk(cb->lock);
+    auto& dst = cb->recording->cmds;
+    dst.insert(dst.end(), cmds, cmds + count);
+}
+
 // A handle's list for the traces, without marking it used (which would keep it from being dropped).
 std::shared_ptr<CmdList> peek_list(uint64_t handle) {
     std::lock_guard lk(g_handles_lock);

@@ -1,4 +1,5 @@
 #include "profile_image.h"
+#include "profile_app_icon.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -24,6 +25,47 @@ std::vector<uint8_t> jpeg(const std::vector<uint8_t>& rgb) {
     if (!stbi_write_jpg_to_func(append, &out, 256, 256, 3, rgb.data(), 88) || out.size() > 0x20000) out.clear();
     return out;
 }
+std::vector<uint8_t> decode_rgba_memory(const uint8_t* data, size_t size, int out_size) {
+    if (!data || size == 0 || out_size <= 0) return {};
+    int w = 0, h = 0, n = 0;
+    if (!stbi_info_from_memory(data, int(size), &w, &h, &n) || w < 1 || h < 1 || w > 8192 ||
+        h > 8192 || int64_t(w) * h > 32000000)
+        return {};
+    unsigned char* src = stbi_load_from_memory(data, int(size), &w, &h, &n, 4);
+    if (!src) return {};
+    const int side = std::min(w, h), ox = (w - side) / 2, oy = (h - side) / 2;
+    std::vector<uint8_t> rgba(size_t(out_size) * size_t(out_size) * 4);
+    for (int y = 0; y < out_size; ++y) {
+        const int sy = oy + std::min(side - 1, int((y + 0.5) * side / out_size));
+        for (int x = 0; x < out_size; ++x) {
+            const int sx = ox + std::min(side - 1, int((x + 0.5) * side / out_size));
+            const size_t di = (size_t(y) * size_t(out_size) + size_t(x)) * 4;
+            const size_t si = (size_t(sy) * size_t(w) + size_t(sx)) * 4;
+            rgba[di + 0] = src[si + 0];
+            rgba[di + 1] = src[si + 1];
+            rgba[di + 2] = src[si + 2];
+            rgba[di + 3] = src[si + 3];
+        }
+    }
+    stbi_image_free(src);
+    return rgba;
+}
+}
+std::vector<uint8_t> app_icon_rgba(int out_size) {
+    return decode_rgba_memory(kAppIconPng, sizeof(kAppIconPng), out_size);
+}
+std::vector<uint8_t> app_icon_jpeg() {
+    const auto rgba = decode_rgba_memory(kAppIconPng, sizeof(kAppIconPng), 256);
+    if (rgba.size() != 256 * 256 * 4) return {};
+    std::vector<uint8_t> rgb(256 * 256 * 3);
+    for (size_t i = 0; i < 256 * 256; ++i) {
+        const uint32_t a = rgba[i * 4 + 3];
+        const uint32_t inv = 255 - a;
+        // Composite transparent corners over a clean white background for Switch 256x256 JPEG avatars.
+        for (int c = 0; c < 3; ++c)
+            rgb[i * 3 + c] = uint8_t((rgba[i * 4 + c] * a + 255 * inv + 127) / 255);
+    }
+    return jpeg(rgb);
 }
 std::vector<uint8_t> builtin_icon(int index) {
     static constexpr uint8_t colors[][3] = {{70,135,230},{239,120,95},{90,180,140},{165,112,207},{232,173,70},{65,180,190}};

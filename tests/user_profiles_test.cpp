@@ -21,13 +21,15 @@ int main() {
     assert(!p::valid_icon({0xff, 0xd8}));
     fs::create_directories(root);
     for (int i = 0; i < 6; ++i) assert(p::valid_icon(p::builtin_icon(i)));
+    assert(p::valid_icon(p::app_icon_jpeg()));
+    assert(p::app_icon_rgba(128).size() == 128 * 128 * 4);
     assert(p::builtin_icon(-1).empty());
     auto generated = p::builtin_icon(0);
     { std::ofstream f(root / "input.jpg", std::ios::binary); f.write((const char*)generated.data(), generated.size()); }
     assert(p::valid_icon(p::import_icon(root / "input.jpg")));
     assert(p::import_icon(root / "missing.png").empty());
     auto original = p::load(root);
-    assert(original.users.size() == 1 && original.users[0].name == "Zagreus");
+    assert(original.users.size() == 1 && original.users[0].name == "SuperTreasure" && original.users[0].icon == "builtin:app");
     assert(p::save_path(root, original.users[0]) == root / "user" / "save");
     auto user = p::make_user(original, "New user");
     user.icon = "/some path/image.jpg";

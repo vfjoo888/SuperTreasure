@@ -8,8 +8,8 @@
 namespace nx::profiles {
 struct User {
     uint64_t lo = 1, hi = 0x4E58485553455231ull;
-    std::string name = "Zagreus";
-    std::string icon;
+    std::string name = "SuperTreasure";
+    std::string icon = "builtin:app";
 };
 struct Database {
     std::vector<User> users{User{}};

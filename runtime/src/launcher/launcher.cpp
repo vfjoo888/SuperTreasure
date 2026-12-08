@@ -1476,14 +1476,15 @@ void profile_dialog(bool open) {
     static std::unordered_map<std::string, uint64_t> icon_cache;
     auto draw_avatar = [&](ImDrawList* dl, ImVec2 center, float radius, const std::string& icon_str) {
         int bi = -1;
-        if (std::strncmp(icon_str.c_str(), "builtin:", 8) == 0) {
+        const bool is_app_icon = icon_str == "builtin:app";
+        if (!is_app_icon && std::strncmp(icon_str.c_str(), "builtin:", 8) == 0) {
             bi = std::atoi(icon_str.c_str() + 8);
             if (bi < 0 || bi >= 6) bi = -1;
         }
         if (bi < 0 && !icon_str.empty()) {
             auto it = icon_cache.find(icon_str);
             if (it == icon_cache.end()) {
-                const auto rgba = profiles::decode_icon_rgba(u8(icon_str), 128);
+                const auto rgba = is_app_icon ? profiles::app_icon_rgba(128) : profiles::decode_icon_rgba(u8(icon_str), 128);
                 const uint64_t id = !rgba.empty() ? overlay::vk_upload_rgba_texture(rgba.data(), 128, 128) : 0;
                 it = icon_cache.emplace(icon_str, id).first;
             }
@@ -1693,7 +1694,9 @@ void profile_dialog(bool open) {
     const char* icon_label = "None";
     std::string icon_short;
     if (icon[0]) {
-        if (std::strncmp(icon, "builtin:", 8) == 0) {
+        if (std::strcmp(icon, "builtin:app") == 0) {
+            icon_label = "SuperTreasure";
+        } else if (std::strncmp(icon, "builtin:", 8) == 0) {
             int bi = std::atoi(icon + 8);
             icon_label = (bi >= 0 && bi < 6) ? builtin_names[bi] : icon;
         } else {
@@ -1707,13 +1710,15 @@ void profile_dialog(bool open) {
     ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(th.card));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(ui::mix(th.card, th.accent, 0.25f)));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(th.card));
-    if (ImGui::Button("Choose image...", {210 * k, 40 * k}))
+    if (ImGui::Button("Choose image...", {180 * k, 40 * k}))
         plat::pick_image([](std::string path) {
             std::lock_guard lk(image_lock);
             picked_image = std::move(path);
         });
-    ImGui::SameLine(0, 12 * k);
-    if (ImGui::Button("No icon", {130 * k, 40 * k})) icon[0] = 0;
+    ImGui::SameLine(0, 10 * k);
+    if (ImGui::Button("App icon", {110 * k, 40 * k})) std::snprintf(icon, sizeof icon, "builtin:app");
+    ImGui::SameLine(0, 10 * k);
+    if (ImGui::Button("No icon", {110 * k, 40 * k})) icon[0] = 0;
     ImGui::PopStyleColor(3);
 
     ImGui::Dummy({0, 10 * k});

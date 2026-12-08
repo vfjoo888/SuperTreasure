@@ -86,6 +86,7 @@ std::shared_ptr<Service> profile() {
     auto image = [] {
         std::vector<uint8_t> bytes;
         if (user().icon.empty()) return bytes;
+        if (user().icon == "builtin:app") return profiles::app_icon_jpeg();
         if (user().icon.rfind("builtin:", 0) == 0 && user().icon.size() == 9)
             return profiles::builtin_icon(user().icon[8] - '0');
         std::ifstream f(nx_u8path(user().icon), std::ios::binary | std::ios::ate);

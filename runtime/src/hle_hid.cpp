@@ -27,6 +27,10 @@ namespace {
 using namespace plat;
 
 constexpr uint32_t kStyleFullKey = 1u << 0;
+constexpr uint32_t kStyleJoyDual = 1u << 2;
+constexpr uint32_t kStyleJoyLeft = 1u << 3;
+constexpr uint32_t kStyleJoyRight = 1u << 4;
+std::atomic<uint32_t> g_supported_style_set{kStyleFullKey};
 uint64_t g_sampling = 0;
 std::atomic<uint64_t> g_last_buttons{0};  // hid_buttons()
 
@@ -306,13 +310,30 @@ void GetSixAxisSensorStates(CPU& c) {
 void zero(CPU& c) { c.x[0] = 0; }
 void one(CPU& c) { c.x[0] = 1; }
 
+void SetSupportedNpadStyleSet(CPU& c) {
+    const uint32_t s = uint32_t(c.x[0]);
+    g_supported_style_set.store(s ? s : kStyleFullKey, std::memory_order_relaxed);
+    c.x[0] = 0;
+}
+void GetSupportedNpadStyleSet(CPU& c) { c.x[0] = g_supported_style_set.load(std::memory_order_relaxed); }
+
 void GetNpadStyleSet(CPU& c) {
     static int logged = 0;
-    if (logged++ < 4) log("hid: GetNpadStyleSet id %#x", ld<uint32_t>(c.x[0]));
+    const uint32_t id = ld<uint32_t>(c.x[0]);
+    if (logged++ < 4) log("hid: GetNpadStyleSet id %#x", id);
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
-    c.x[0] = player_connected(ld<uint32_t>(c.x[0])) ? kStyleFullKey : 0;
+    if (!player_connected(id)) {
+        c.x[0] = 0;
+        return;
+    }
+    const uint32_t sup = g_supported_style_set.load(std::memory_order_relaxed);
+    if (sup & kStyleFullKey) c.x[0] = kStyleFullKey;
+    else if (sup & kStyleJoyDual) c.x[0] = kStyleJoyDual;
+    else if (sup & kStyleJoyLeft) c.x[0] = kStyleJoyLeft;
+    else if (sup & kStyleJoyRight) c.x[0] = kStyleJoyRight;
+    else c.x[0] = kStyleFullKey;
 #else
-    c.x[0] = ld<uint32_t>(c.x[0]) == 0 ? kStyleFullKey : 0;
+    c.x[0] = id == 0 ? kStyleFullKey : 0;
 #endif
 }
 
@@ -441,13 +462,45 @@ ServiceRegistrar r_hid("hid", [] {
 });
 void ShowControllerSupport(CPU& c) {                     // (ControllerSupportResultInfo*, const Arg&)
     int count = 1;
-#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+    const int min_players = c.x[1] ? std::clamp<int>(ld<int8_t>(c.x[1] + 0), 1, 4) : 1;
     const int max_players = c.x[1] ? std::clamp<int>(ld<int8_t>(c.x[1] + 1), 1, 4) : 4;
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
     while (count < max_players && player_connected(unsigned(count))) ++count;
 #endif
-    log("hid: controller support selects %d players", count);
-    st<int8_t>(c.x[0], int8_t(count));
-    st<uint32_t>(c.x[0] + 4, 0);  // selected npad id: No1
+    log("hid: controller support selects %d players (min %d, max %d)", count, min_players, max_players);
+    if (count < min_players) {
+        overlay::notify("Co-op requires 2 controllers (or enable 'Keyboard as separate player' in F1 -> Controls).");
+        if (c.x[0]) {
+            st<int8_t>(c.x[0], 0);
+            st<uint32_t>(c.x[0] + 4, 0);
+        }
+        c.x[0] = 0x4ca;  // nn::hid::ResultCanceled (module 202, desc 2)
+        return;
+    }
+    if (c.x[0]) {
+        st<int8_t>(c.x[0], int8_t(count));
+        st<uint32_t>(c.x[0] + 4, 0);  // selected npad id: No1
+    }
+    c.x[0] = 0;
+}
+void ShowControllerSupportNoResult(CPU& c) {  // (const ControllerSupportArg&)
+    int count = 1;
+    const int min_players = c.x[0] ? std::clamp<int>(ld<int8_t>(c.x[0] + 0), 1, 4) : 1;
+    const int max_players = c.x[0] ? std::clamp<int>(ld<int8_t>(c.x[0] + 1), 1, 4) : 4;
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+    while (count < max_players && player_connected(unsigned(count))) ++count;
+#endif
+    log("hid: controller support (no result) selects %d players (min %d, max %d)", count, min_players, max_players);
+    if (count < min_players) {
+        overlay::notify("Co-op requires 2 controllers (or enable 'Keyboard as separate player' in F1 -> Controls).");
+        c.x[0] = 0x4ca;
+        return;
+    }
+    c.x[0] = 0;
+}
+void GetNpadControllerColor(CPU& c) {  // (NpadControllerColor* left, NpadControllerColor* right, const NpadIdType&)
+    if (c.x[0]) { st<uint32_t>(c.x[0], 0xFF323232u); st<uint32_t>(c.x[0] + 4, 0xFF000000u); }
+    if (c.x[1]) { st<uint32_t>(c.x[1], 0xFF323232u); st<uint32_t>(c.x[1] + 4, 0xFF000000u); }
     c.x[0] = 0;
 }
 void GetDebugPadState(CPU& c) {  // (DebugPadState* out)
@@ -491,7 +544,8 @@ void noop(CPU& c) { c.x[0] = 0; }
 uint64_t hid_buttons() { return g_last_buttons.load(std::memory_order_relaxed); }
 
 NX_HLE("_ZN2nn3hid14InitializeNpadEv", noop);
-NX_HLE("_ZN2nn3hid24SetSupportedNpadStyleSetENS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", noop);
+NX_HLE("_ZN2nn3hid24SetSupportedNpadStyleSetENS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", SetSupportedNpadStyleSet);
+NX_HLE("_ZN2nn3hid24GetSupportedNpadStyleSetEv", GetSupportedNpadStyleSet);
 NX_HLE("_ZN2nn3hid18SetNpadJoyHoldTypeENS0_15NpadJoyHoldTypeE", noop);
 NX_HLE("_ZN2nn3hid22SetSupportedNpadIdTypeEPKjm", noop);
 NX_HLE("_ZN2nn3hid27BindNpadStyleSetUpdateEventERKjPNS_2os15SystemEventTypeENS3_14EventClearModeE", BindNpadStyleSetUpdateEvent);
@@ -503,12 +557,13 @@ NX_HLE("_ZN2nn3hid25GetVibrationDeviceHandlesEPNS0_21VibrationDeviceHandleEiRKjN
 NX_HLE("_ZN2nn3hid25InitializeVibrationDeviceERKNS0_21VibrationDeviceHandleE", noop);
 NX_HLE("_ZN2nn3hid22GetVibrationDeviceInfoEPNS0_19VibrationDeviceInfoERKNS0_21VibrationDeviceHandleE", GetVibrationDeviceInfo);
 NX_HLE("_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoERKNS0_20ControllerSupportArgE", ShowControllerSupport);
+NX_HLE("_ZN2nn3hid21ShowControllerSupportERKNS0_20ControllerSupportArgE", ShowControllerSupportNoResult);
 // SDK 16 (Super Mario Bros. Wonder)
 NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadFullKeyStateEiRKj", GetNpadStatesFullKey);
-NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyDualStateEiRKj", GetNpadStatesOther);
-NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyLeftStateEiRKj", GetNpadStatesOther);
+NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyDualStateEiRKj", GetNpadStatesFullKey);
+NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyLeftStateEiRKj", GetNpadStatesFullKey);
 NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadHandheldStateEiRKj", GetNpadStatesOther);
-NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadJoyRightStateEiRKj", GetNpadStatesOther);
+NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadJoyRightStateEiRKj", GetNpadStatesFullKey);
 NX_HLE("_ZN2nn3hid15InitializeMouseEv", noop);
 NX_HLE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEi", GetMouseStates);
 NX_HLE("_ZN2nn3hid18InitializeKeyboardEv", noop);
@@ -516,6 +571,10 @@ NX_HLE("_ZN2nn3hid16GetKeyboardStateEPNS0_13KeyboardStateE", GetKeyboardState);
 NX_HLE("_ZN2nn3hid14DisconnectNpadERKj", noop);
 NX_HLE("_ZN2nn3hid18SwapNpadAssignmentERKjS2_", noop);
 NX_HLE("_ZN2nn3hid30SetNpadJoyAssignmentModeSingleERKj", noop);
+NX_HLE("_ZN2nn3hid30SetNpadJoyAssignmentModeSingleERKjNS0_17NpadJoyDeviceTypeE", noop);
+NX_HLE("_ZN2nn3hid28SetNpadJoyAssignmentModeDualERKj", noop);
+NX_HLE("_ZN2nn3hid23MergeSingleJoyAsDualJoyERKjS2_", noop);
+NX_HLE("_ZN2nn3hid22GetNpadControllerColorEPNS0_19NpadControllerColorES2_RKj", GetNpadControllerColor);
 NX_HLE("_ZN2nn3hid21StartLrAssignmentModeEv", noop);
 NX_HLE("_ZN2nn3hid20StopLrAssignmentModeEv", noop);
 NX_HLE("_ZN2nn3hid20GetNpadJoyAssignmentERKj", zero);  // dual

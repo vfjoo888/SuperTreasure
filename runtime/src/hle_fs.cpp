@@ -356,7 +356,21 @@ void OpenFile(CPU& c) {  // (FileHandle* out, path, int mode: 1 read, 2 write, 4
     }
     FILE* f = plat::fopen_utf8(utf8(p), (mode & 2) ? "r+b" : "rb");
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
-    if (f && guest.size() >= 13 && guest.compare(guest.size() - 13, 13, "/FontData.szs") == 0) {
+    auto ends_with = [](const std::string& s, const char* suf) {
+        const size_t n = std::strlen(suf);
+        return s.size() >= n && s.compare(s.size() - n, n, suf) == 0;
+    };
+    const bool is_font_szs = ends_with(guest, "/FontData.szs");
+    const bool is_layout_btn_szs = !is_font_szs && (
+        ends_with(guest, "/IconAParts.szs") ||
+        ends_with(guest, "/ButtonBackParts.szs") ||
+        ends_with(guest, "/WindowMessage.szs") ||
+        ends_with(guest, "/WindowSave.szs") ||
+        ends_with(guest, "/AmiiboWindowMessage.szs") ||
+        ends_with(guest, "/AmiiboButtonParts.szs") ||
+        ends_with(guest, "/ButtonPixelToadParts.szs") ||
+        ends_with(guest, "/PauseMenuControlGuide.szs"));
+    if (f && (is_font_szs || is_layout_btn_szs)) {
         const plat::ButtonPromptConfig cfg = plat::button_prompt_config();
         const bool default_nintendo = (cfg.style == 1 && cfg.bindings[0] == 1 && cfg.bindings[1] == 0 &&
                                        cfg.bindings[2] == 3 && cfg.bindings[3] == 2);
@@ -368,7 +382,10 @@ void OpenFile(CPU& c) {  // (FileHandle* out, path, int mode: 1 read, 2 write, 4
                 std::vector<uint8_t> raw((size_t(sz)));
                 if (std::fread(raw.data(), 1, raw.size(), f) == raw.size()) {
                     std::vector<uint8_t> patched;
-                    if (remap_font_data_szs(raw, cfg.style, cfg.bindings, patched)) {
+                    const bool ok = is_font_szs
+                        ? remap_font_data_szs(raw, cfg.style, cfg.bindings, patched)
+                        : remap_layout_szs(raw, cfg.style, cfg.bindings, patched);
+                    if (ok) {
                         if (FILE* vf = std::tmpfile()) {
                             std::fwrite(patched.data(), 1, patched.size(), vf);
                             std::fflush(vf);

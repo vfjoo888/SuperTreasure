@@ -171,6 +171,19 @@ inline float sd_char(char ch, float x, float y) {
         }
         case 'T':
             return std::min(sd_segment(x, y, -hw, -hh, hw, -hh), sd_segment(x, y, 0.0f, -hh, 0.0f, hh));
+        case 'A': {
+            float d = std::min(sd_segment(x, y, 0.0f, -hh, -hw * 0.9f, hh),
+                               sd_segment(x, y, 0.0f, -hh, hw * 0.9f, hh));
+            return std::min(d, sd_segment(x, y, -hw * 0.55f, hh * 0.25f, hw * 0.55f, hh * 0.25f));
+        }
+        case 'X':
+            return std::min(sd_segment(x, y, -hw * 0.85f, -hh, hw * 0.85f, hh),
+                            sd_segment(x, y, -hw * 0.85f, hh, hw * 0.85f, -hh));
+        case 'Y': {
+            float d = std::min(sd_segment(x, y, -hw * 0.85f, -hh, 0.0f, 0.0f),
+                               sd_segment(x, y, hw * 0.85f, -hh, 0.0f, 0.0f));
+            return std::min(d, sd_segment(x, y, 0.0f, 0.0f, 0.0f, hh));
+        }
         case '1': {
             float d = sd_segment(x, y, 0.5f, -hh, 0.5f, hh);
             d = std::min(d, sd_segment(x, y, -hw * 0.6f, -hh * 0.55f, 0.5f, -hh));
@@ -195,6 +208,10 @@ enum GlyphKind {
     GlyphPsCircle,
     GlyphPsSquare,
     GlyphPsTriangle,
+    GlyphFaceA,
+    GlyphFaceB,
+    GlyphFaceX,
+    GlyphFaceY,
     GlyphPillLB,
     GlyphPillRB,
     GlyphPillLT,
@@ -207,6 +224,57 @@ enum GlyphKind {
     GlyphCircleView,
     GlyphCircleTouchpad,
 };
+
+inline float eval_glyph_sdf(float x, float y, GlyphKind kind) {
+    const float r = std::sqrt(x * x + y * y);
+    if (kind <= GlyphFaceY) {
+        const float d_ring = std::fabs(r - 24.5f) - 1.4f;
+        float d_sym = 100.0f;
+        if (kind == GlyphPsCross) {
+            const float s = 9.5f;
+            d_sym = std::min(sd_segment(x, y, -s, -s, s, s), sd_segment(x, y, -s, s, s, -s)) - 2.3f;
+        } else if (kind == GlyphPsCircle) {
+            d_sym = std::fabs(r - 10.5f) - 2.2f;
+        } else if (kind == GlyphPsSquare) {
+            d_sym = std::fabs(sd_box(x, y, 9.5f, 9.5f)) - 2.2f;
+        } else if (kind == GlyphPsTriangle) {
+            const float rt = 11.5f;
+            const float ax = 0.0f, ay = -rt;
+            const float bxp = rt * 0.866f, byp = rt * 0.55f;
+            const float cxp = -bxp, cyp = byp;
+            d_sym = std::min({sd_segment(x, y, ax, ay, bxp, byp),
+                              sd_segment(x, y, bxp, byp, cxp, cyp),
+                              sd_segment(x, y, cxp, cyp, ax, ay)}) - 2.2f;
+        } else {
+            const char ch = (kind == GlyphFaceA) ? 'A' : (kind == GlyphFaceB) ? 'B' : (kind == GlyphFaceX) ? 'X' : 'Y';
+            d_sym = sd_char(ch, x / 1.55f, y / 1.55f) * 1.55f - 2.2f;
+        }
+        return std::min(d_ring, d_sym);
+    }
+    if (kind >= GlyphPillLB && kind <= GlyphPillR2) {
+        const char c0 = (kind == GlyphPillLB || kind == GlyphPillLT || kind == GlyphPillL1 || kind == GlyphPillL2) ? 'L' : 'R';
+        const char c1 = (kind == GlyphPillLB || kind == GlyphPillRB) ? 'B'
+                      : (kind == GlyphPillLT || kind == GlyphPillRT) ? 'T'
+                      : (kind == GlyphPillL1 || kind == GlyphPillR1) ? '1' : '2';
+        const float d_pill = sd_box(x, y, 20.0f, 13.0f) - 6.0f;
+        const float d_txt = std::min(sd_char(c0, x + 7.0f, y), sd_char(c1, x - 7.0f, y)) - 1.75f;
+        return std::max(d_pill, -d_txt);
+    }
+    const float d_circ = r - 24.5f;
+    float d_ico = 100.0f;
+    if (kind == GlyphCircleMenu) {
+        d_ico = std::min({sd_segment(x, y, -10.5f, -7.0f, 10.5f, -7.0f),
+                          sd_segment(x, y, -10.5f, 0.0f, 10.5f, 0.0f),
+                          sd_segment(x, y, -10.5f, 7.0f, 10.5f, 7.0f)}) - 2.0f;
+    } else if (kind == GlyphCircleView) {
+        const float b1 = std::fabs(sd_box(x + 3.5f, y + 3.0f, 6.5f, 5.0f)) - 1.5f;
+        const float b2 = std::fabs(sd_box(x - 3.5f, y - 3.0f, 6.5f, 5.0f)) - 1.5f;
+        d_ico = std::min(b1, b2);
+    } else {
+        d_ico = std::fabs(sd_box(x, y, 11.5f, 7.5f) - 1.5f) - 1.8f;
+    }
+    return std::max(d_circ, -d_ico);
+}
 
 // Renders a crisp SDF button glyph inside a vertically-flipped (cell_w+1)x(cell_h+1) BC4 cell.
 inline void draw_sdf_glyph_bc4(uint8_t* sheet, uint32_t sheet_w, uint32_t blk_h_log2,
@@ -232,54 +300,47 @@ inline void draw_sdf_glyph_bc4(uint8_t* sheet, uint32_t sheet_w, uint32_t blk_h_
                     const float x = (float(gx) + 0.5f - cx) / scale;
                     // Texture sheet is stored bottom-up, so invert y for upright SDF evaluation.
                     const float y = -(float(gy) + 0.5f - cy) / scale;
-                    const float r = std::sqrt(x * x + y * y);
+                    const float d = eval_glyph_sdf(x, y, kind) * scale;
+                    const float cov = std::clamp(0.75f - d * 0.7f, 0.0f, 1.0f);
+                    pxls[py * 4u + px] = uint8_t(std::lround(cov * 255.0f));
+                }
+            }
+            encode_bc4_block(pxls, blk);
+        }
+    }
+}
 
-                    float d = 100.0f;
-                    if (kind <= GlyphPsTriangle) {
-                        const float d_ring = std::fabs(r - 24.5f) - 1.4f;
-                        float d_sym = 100.0f;
-                        if (kind == GlyphPsCross) {
-                            const float s = 9.5f;
-                            d_sym = std::min(sd_segment(x, y, -s, -s, s, s), sd_segment(x, y, -s, s, s, -s)) - 2.3f;
-                        } else if (kind == GlyphPsCircle) {
-                            d_sym = std::fabs(r - 10.5f) - 2.2f;
-                        } else if (kind == GlyphPsSquare) {
-                            d_sym = std::fabs(sd_box(x, y, 9.5f, 9.5f)) - 2.2f;
-                        } else {
-                            const float rt = 11.5f;
-                            const float ax = 0.0f, ay = -rt;
-                            const float bxp = rt * 0.866f, byp = rt * 0.55f;
-                            const float cxp = -bxp, cyp = byp;
-                            d_sym = std::min({sd_segment(x, y, ax, ay, bxp, byp),
-                                              sd_segment(x, y, bxp, byp, cxp, cyp),
-                                              sd_segment(x, y, cxp, cyp, ax, ay)}) - 2.2f;
-                        }
-                        d = std::min(d_ring, d_sym) * scale;
-                        (void)ring_thick;
-                    } else if (kind >= GlyphPillLB && kind <= GlyphPillR2) {
-                        const char c0 = (kind == GlyphPillLB || kind == GlyphPillLT || kind == GlyphPillL1 || kind == GlyphPillL2) ? 'L' : 'R';
-                        const char c1 = (kind == GlyphPillLB || kind == GlyphPillRB) ? 'B'
-                                      : (kind == GlyphPillLT || kind == GlyphPillRT) ? 'T'
-                                      : (kind == GlyphPillL1 || kind == GlyphPillR1) ? '1' : '2';
-                        const float d_pill = sd_box(x, y, 20.0f, 13.0f) - 6.0f;
-                        const float d_txt = std::min(sd_char(c0, x + 7.0f, y), sd_char(c1, x - 7.0f, y)) - 1.75f;
-                        d = std::max(d_pill, -d_txt) * scale;
-                    } else {
-                        const float d_circ = r - 24.5f;
-                        float d_ico = 100.0f;
-                        if (kind == GlyphCircleMenu) {
-                            d_ico = std::min({sd_segment(x, y, -10.5f, -7.0f, 10.5f, -7.0f),
-                                              sd_segment(x, y, -10.5f, 0.0f, 10.5f, 0.0f),
-                                              sd_segment(x, y, -10.5f, 7.0f, 10.5f, 7.0f)}) - 2.0f;
-                        } else if (kind == GlyphCircleView) {
-                            const float b1 = std::fabs(sd_box(x + 3.5f, y + 3.0f, 6.5f, 5.0f)) - 1.5f;
-                            const float b2 = std::fabs(sd_box(x - 3.5f, y - 3.0f, 6.5f, 5.0f)) - 1.5f;
-                            d_ico = std::min(b1, b2);
-                        } else {
-                            d_ico = std::fabs(sd_box(x, y, 11.5f, 7.5f) - 1.5f) - 1.8f;
-                        }
-                        d = std::max(d_circ, -d_ico) * scale;
-                    }
+inline size_t bc5_swizzle_addr(uint32_t bx, uint32_t by, uint32_t bw, uint32_t blk_h_log2) {
+    const uint32_t bh = 1u << blk_h_log2;
+    const uint32_t gob_h = 8u * bh;
+    const uint32_t width_gobs = (bw * 16u + 63u) / 64u;
+    const uint32_t xb = bx * 16u;
+    const uint32_t gob_x = xb / 64u;
+    const uint32_t gob_y = by / gob_h;
+    const uint32_t off_in_gob = (((xb % 64u) / 32u) * 256u) + (((by % 8u) / 2u) * 64u) +
+                                (((xb % 32u) / 16u) * 32u) + ((by % 2u) * 16u) + (xb % 16u);
+    return size_t(gob_y * width_gobs + gob_x) * size_t(512u * bh) +
+           size_t((by % gob_h) / 8u) * 512u + size_t(off_in_gob);
+}
+
+// Renders an upright SDF button glyph into the R channel of a BC5 texture, preserving G (alpha).
+inline void draw_sdf_glyph_bc5_r(uint8_t* tex, uint32_t w, uint32_t h, uint32_t blk_h_log2, GlyphKind kind) {
+    const uint32_t bw = (w + 3u) / 4u, bh = (h + 3u) / 4u;
+    const float cx = float(w) * 0.5f, cy = float(h) * 0.5f;
+    const float outer_r = float(std::min(w, h)) * 0.36f;
+    const float scale = outer_r / 24.5f;
+    for (uint32_t by = 0; by < bh; ++by) {
+        for (uint32_t bx = 0; bx < bw; ++bx) {
+            uint8_t* blk = tex + bc5_swizzle_addr(bx, by, bw, blk_h_log2);
+            uint8_t pxls[16];
+            decode_bc4_block(blk, pxls);
+            for (uint32_t py = 0; py < 4u; ++py) {
+                for (uint32_t px = 0; px < 4u; ++px) {
+                    const uint32_t gx = bx * 4u + px, gy = by * 4u + py;
+                    if (gx >= w || gy >= h) continue;
+                    const float x = (float(gx) + 0.5f - cx) / scale;
+                    const float y = (float(gy) + 0.5f - cy) / scale;
+                    const float d = eval_glyph_sdf(x, y, kind) * scale;
                     const float cov = std::clamp(0.75f - d * 0.7f, 0.0f, 1.0f);
                     pxls[py * 4u + px] = uint8_t(std::lround(cov * 255.0f));
                 }
@@ -428,6 +489,118 @@ inline bool remap_font_data_szs(const std::vector<uint8_t>& szs_in, int style,
         if (is_nx_icon || is_msg_font || is_switch_font) {
             patched |= detail::patch_bffnt_buttons(sarc.data() + data_off + start, size_t(end - start), style,
                                                    action_to_physical, is_nx_icon);
+        }
+    }
+    if (!patched) return false;
+    detail::wrap_raw_yaz0(sarc, szs_out);
+    return true;
+}
+
+inline bool remap_layout_szs(const std::vector<uint8_t>& szs_in, int style,
+                             const std::array<int, 16>& action_to_physical, std::vector<uint8_t>& szs_out) {
+    std::vector<uint8_t> sarc;
+    if (!detail::unyaz0(szs_in.data(), szs_in.size(), sarc)) return false;
+    if (sarc.size() < 32 || std::memcmp(sarc.data(), "SARC", 4) != 0) return false;
+    const uint32_t data_off = detail::rd32_le(sarc.data() + 12);
+    const uint16_t cnt = detail::rd16_le(sarc.data() + 26);
+    const size_t sfnt_off = 20u + 12u + size_t(cnt) * 16u + 8u;
+    if (sfnt_off > sarc.size()) return false;
+
+    auto face_kind = [&](int action) -> detail::GlyphKind {
+        const int phys = std::clamp(action_to_physical[size_t(action)], 0, 3);
+        if (style == 3) {
+            constexpr detail::GlyphKind kPs[4] = {detail::GlyphPsCross, detail::GlyphPsCircle,
+                                                  detail::GlyphPsSquare, detail::GlyphPsTriangle};
+            return kPs[phys];
+        }
+        if (style == 2) {
+            constexpr detail::GlyphKind kXb[4] = {detail::GlyphFaceA, detail::GlyphFaceB,
+                                                  detail::GlyphFaceX, detail::GlyphFaceY};
+            return kXb[phys];
+        }
+        constexpr detail::GlyphKind kNi[4] = {detail::GlyphFaceB, detail::GlyphFaceA,
+                                              detail::GlyphFaceY, detail::GlyphFaceX};
+        return kNi[phys];
+    };
+
+    bool patched = false;
+    for (uint16_t i = 0; i < cnt; ++i) {
+        const size_t off = 20u + 12u + size_t(i) * 16u;
+        if (off + 16u > sarc.size()) break;
+        const uint32_t attr = detail::rd32_le(sarc.data() + off + 4);
+        const uint32_t start = detail::rd32_le(sarc.data() + off + 8);
+        const uint32_t end = detail::rd32_le(sarc.data() + off + 12);
+        const size_t name_off = sfnt_off + size_t(attr & 0xFFFFu) * 4u;
+        if (name_off >= sarc.size()) continue;
+        const char* name = reinterpret_cast<const char*>(sarc.data() + name_off);
+        if (std::strcmp(name, "layout.lyarc") != 0) continue;
+        if (size_t(data_off) + size_t(end) > sarc.size() || end <= start) continue;
+
+        uint8_t* ly = sarc.data() + data_off + start;
+        const size_t ly_len = size_t(end - start);
+        if (ly_len < 32 || std::memcmp(ly, "SARC", 4) != 0) continue;
+        const uint32_t ly_data = detail::rd32_le(ly + 12);
+        const uint16_t ly_cnt = detail::rd16_le(ly + 26);
+        const size_t ly_sfnt = 20u + 12u + size_t(ly_cnt) * 16u + 8u;
+        if (ly_sfnt > ly_len) continue;
+
+        for (uint16_t j = 0; j < ly_cnt; ++j) {
+            const size_t joff = 20u + 12u + size_t(j) * 16u;
+            if (joff + 16u > ly_len) break;
+            const uint32_t jattr = detail::rd32_le(ly + joff + 4);
+            const uint32_t jstart = detail::rd32_le(ly + joff + 8);
+            const uint32_t jend = detail::rd32_le(ly + joff + 12);
+            const size_t jname_off = ly_sfnt + size_t(jattr & 0xFFFFu) * 4u;
+            if (jname_off >= ly_len) continue;
+            const char* jname = reinterpret_cast<const char*>(ly + jname_off);
+            const size_t jnlen = std::strlen(jname);
+            if (jnlen < 5 || std::memcmp(jname + jnlen - 5, ".bntx", 5) != 0) continue;
+            if (size_t(ly_data) + size_t(jend) > ly_len || jend <= jstart) continue;
+
+            uint8_t* bntx = ly + ly_data + jstart;
+            const size_t blen = size_t(jend - jstart);
+            if (blen < 0x80 || std::memcmp(bntx, "BNTX", 4) != 0) continue;
+
+            for (size_t p = 0; p + 0x78 <= blen; ++p) {
+                if (std::memcmp(bntx + p, "BRTI", 4) != 0) continue;
+                const uint32_t fmt = detail::rd32_le(bntx + p + 0x1c);
+                const uint32_t w = detail::rd32_le(bntx + p + 0x24);
+                const uint32_t h = detail::rd32_le(bntx + p + 0x28);
+                const uint32_t blk_log2 = detail::rd32_le(bntx + p + 0x34) & 7u;
+                const uint64_t n_off = uint64_t(detail::rd32_le(bntx + p + 0x60)) |
+                                       (uint64_t(detail::rd32_le(bntx + p + 0x64)) << 32);
+                const uint64_t mip_arr = uint64_t(detail::rd32_le(bntx + p + 0x70)) |
+                                         (uint64_t(detail::rd32_le(bntx + p + 0x74)) << 32);
+                if (fmt != 0x1e01u || w < 16u || h < 16u || n_off + 2u > blen || mip_arr + 8u > blen) continue;
+                const uint16_t nlen = detail::rd16_le(bntx + n_off);
+                if (n_off + 2u + nlen > blen) continue;
+                const char* tname = reinterpret_cast<const char*>(bntx + n_off + 2u);
+                const uint64_t mip0 = uint64_t(detail::rd32_le(bntx + mip_arr)) |
+                                      (uint64_t(detail::rd32_le(bntx + mip_arr + 4)) << 32);
+                const size_t bw = (w + 3u) / 4u, bh = (h + 3u) / 4u;
+                const size_t need_bytes = detail::bc5_swizzle_addr(uint32_t(bw - 1), uint32_t(bh - 1), uint32_t(bw), blk_log2) + 16u;
+                if (mip0 + need_bytes > blen) continue;
+
+                detail::GlyphKind gk;
+                bool match = false;
+                if (nlen == 14 && std::memcmp(tname, "SKP_BtnIcnA2^t", 14) == 0) {
+                    gk = face_kind(0); match = true;
+                } else if (nlen == 14 && std::memcmp(tname, "SKP_BtnIcnB1^t", 14) == 0) {
+                    gk = face_kind(1); match = true;
+                } else if ((style == 2 || style == 3) && nlen == 16 && std::memcmp(tname, "SKP_BtnIcnPlus^t", 16) == 0) {
+                    gk = detail::GlyphCircleMenu; match = true;
+                } else if ((style == 2 || style == 3) && nlen == 14 && std::memcmp(tname, "SKP_BtnIcnZR^t", 14) == 0) {
+                    gk = (style == 2) ? detail::GlyphPillRT : detail::GlyphPillR2; match = true;
+                } else if ((style == 2 || style == 3) && nlen == 22 && std::memcmp(tname, "SKP_ControlGuideBtnL^t", 22) == 0) {
+                    gk = (style == 2) ? detail::GlyphPillLB : detail::GlyphPillL1; match = true;
+                } else if ((style == 2 || style == 3) && nlen == 22 && std::memcmp(tname, "SKP_ControlGuideBtnR^t", 22) == 0) {
+                    gk = (style == 2) ? detail::GlyphPillRB : detail::GlyphPillR1; match = true;
+                }
+                if (match) {
+                    detail::draw_sdf_glyph_bc5_r(bntx + mip0, w, h, blk_log2, gk);
+                    patched = true;
+                }
+            }
         }
     }
     if (!patched) return false;

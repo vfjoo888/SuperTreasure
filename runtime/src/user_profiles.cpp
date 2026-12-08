@@ -199,19 +199,22 @@ bool import_save(const std::filesystem::path& root, const std::filesystem::path&
                  const User& destination, std::filesystem::path& backup, std::string& error) {
     namespace fs = std::filesystem;
     backup.clear(); error.clear();
-    auto has_sav = [](const fs::path& dir) {
+    auto has_save = [](const fs::path& dir) {
         std::error_code ec;
         if (!fs::is_directory(dir, ec) || ec) return false;
         for (const auto& entry : fs::directory_iterator(dir, ec)) {
-            if (!ec && entry.is_regular_file(ec) && entry.path().extension() == ".sav") return true;
+            if (!ec && entry.is_regular_file(ec) &&
+                (entry.path().filename() == "GameData.bin" || entry.path().extension() == ".sav")) {
+                return true;
+            }
         }
         return false;
     };
     fs::path from = source_dir;
-    if (!has_sav(from)) {
-        if (has_sav(source_dir / "0")) from = source_dir / "0";
+    if (!has_save(from)) {
+        if (has_save(source_dir / "0")) from = source_dir / "0";
         else {
-            error = "Selected folder does not contain Wonder save files (*.sav).";
+            error = "Selected folder does not contain Captain Toad save files (GameData.bin).";
             return false;
         }
     }
@@ -223,11 +226,10 @@ std::vector<EmulatorSave> detect_emulator_saves() {
     std::vector<EmulatorSave> out;
     std::error_code ec;
 
-    auto is_wonder_save = [](const fs::path& dir) {
+    auto is_toad_save = [](const fs::path& dir) {
         std::error_code lec;
         if (!fs::is_directory(dir, lec) || lec) return false;
-        return fs::is_regular_file(dir / "game_data.sav", lec) && !lec &&
-               fs::is_regular_file(dir / "game_account.sav", lec) && !lec;
+        return fs::is_regular_file(dir / "GameData.bin", lec) && !lec;
     };
     auto add_unique = [&](std::string label, const fs::path& p) {
         const fs::path norm = p.lexically_normal();
@@ -276,9 +278,9 @@ std::vector<EmulatorSave> detect_emulator_saves() {
                 if (dec) break;
                 std::error_code uec;
                 if (!uid_dir.is_directory(uec) || uec) continue;
-                for (const char* tid : {"010015100B514000", "010015100b514000"}) {
+                for (const char* tid : {"01009BF0072D4000", "01009bf0072d4000"}) {
                     const fs::path candidate = uid_dir.path() / tid;
-                    if (is_wonder_save(candidate)) {
+                    if (is_toad_save(candidate)) {
                         add_unique("Eden (" + short_id(uid_dir.path().filename().string()) + ")", candidate);
                     }
                 }
@@ -295,7 +297,7 @@ std::vector<EmulatorSave> detect_emulator_saves() {
             if (!slot_parent.is_directory(sec) || sec) continue;
             const fs::path slot0 = slot_parent.path() / "0";
             const fs::path slot1 = slot_parent.path() / "1";
-            const fs::path candidate = is_wonder_save(slot0) ? slot0 : (is_wonder_save(slot1) ? slot1 : fs::path{});
+            const fs::path candidate = is_toad_save(slot0) ? slot0 : (is_toad_save(slot1) ? slot1 : fs::path{});
             if (!candidate.empty()) {
                 std::string id = slot_parent.path().filename().string();
                 size_t nz = id.find_first_not_of('0');

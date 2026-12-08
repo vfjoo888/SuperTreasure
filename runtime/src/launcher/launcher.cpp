@@ -1895,7 +1895,7 @@ void profile_dialog(bool open) {
         ImGui::Dummy({0, 2 * k});
         if (detected_saves.empty()) {
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(th.text_dim));
-            ImGui::TextWrapped("No Eden or Ryubing Wonder saves found automatically.");
+            ImGui::TextWrapped("No Eden or Ryubing Captain Toad saves found automatically.");
             ImGui::PopStyleColor();
         } else {
             for (int i = 0; i < int(detected_saves.size()); ++i) {
@@ -1921,7 +1921,7 @@ void profile_dialog(bool open) {
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(ui::mix(th.card, th.accent, 0.25f)));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(th.card));
         if (ImGui::Button("Choose save folder...", {0, 38 * k})) {
-            plat::pick_folder("Select emulator save folder (containing *.sav)", import_folder, [](std::string p) {
+            plat::pick_folder("Select emulator save folder (containing GameData.bin)", import_folder, [](std::string p) {
                 std::lock_guard lk(import_lock);
                 picked_import_folder = std::move(p);
             });

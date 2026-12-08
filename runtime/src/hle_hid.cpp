@@ -510,32 +510,45 @@ void GetDebugPadState(CPU& c) {  // (DebugPadState* out)
     }
     c.x[0] = 0;
 }
+bool write_touch_state(uint64_t addr, bool& was_down) {
+    if (!addr) return false;
+    st<int64_t>(addr, int64_t(++g_sampling));
+    TouchPoint tp{};
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+    if (!overlay::is_open() && !overlay::wants_keyboard()) read_touch(tp);
+#endif
+    if (tp.down) {
+        st<int32_t>(addr + 8, 1);  // count = 1
+        const uint64_t t = addr + 0x10;
+        st<int64_t>(t + 0x00, 16666667);               // deltaTime
+        st<uint32_t>(t + 0x08, was_down ? 0u : 1u);    // attributes: Start on press
+        st<uint32_t>(t + 0x0c, 0u);                    // fingerId
+        st<int32_t>(t + 0x10, tp.x);
+        st<int32_t>(t + 0x14, tp.y);
+        st<int32_t>(t + 0x18, 16);
+        st<int32_t>(t + 0x1c, 16);
+        st<int32_t>(t + 0x20, 0);
+        was_down = true;
+    } else {
+        st<int32_t>(addr + 8, 0);
+        was_down = false;
+    }
+    return true;
+}
 void GetTouchScreenState(CPU& c) {  // (TouchScreenState<N>* out)
     static bool was_down = false;
-    if (c.x[0]) {
-        st<int64_t>(c.x[0], int64_t(++g_sampling));
-        TouchPoint tp{};
-#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
-        if (!overlay::is_open() && !overlay::wants_keyboard()) read_touch(tp);
-#endif
-        if (tp.down) {
-            st<int32_t>(c.x[0] + 8, 1);  // count = 1
-            const uint64_t t = c.x[0] + 0x10;
-            st<int64_t>(t + 0x00, 16666667);               // deltaTime
-            st<uint32_t>(t + 0x08, was_down ? 0u : 1u);    // attributes: Start on press
-            st<uint32_t>(t + 0x0c, 0u);                    // fingerId
-            st<int32_t>(t + 0x10, tp.x);
-            st<int32_t>(t + 0x14, tp.y);
-            st<int32_t>(t + 0x18, 16);
-            st<int32_t>(t + 0x1c, 16);
-            st<int32_t>(t + 0x20, 0);
-            was_down = true;
-        } else {
-            st<int32_t>(c.x[0] + 8, 0);
-            was_down = false;
-        }
-    }
+    write_touch_state(c.x[0], was_down);
     c.x[0] = 0;
+}
+void GetTouchScreenStates(CPU& c) {  // (TouchScreenState<N>* out, int count) -> int
+    static bool was_down = false;
+    const int32_t count = static_cast<int32_t>(c.x[1]);
+    if (c.x[0] && count > 0) {
+        write_touch_state(c.x[0], was_down);
+        c.x[0] = 1;
+    } else {
+        c.x[0] = 0;
+    }
 }
 void noop(CPU& c) { c.x[0] = 0; }
 
@@ -599,8 +612,8 @@ NX_HLE("_ZN2nn3hid21InitializeTouchScreenEv", noop);
 NX_HLE("_ZN2nn3hid6detail21InitializeTouchScreenEv", noop);
 NX_HLE("_ZN2nn3hid19GetTouchScreenStateILm1EEEvPNS0_16TouchScreenStateIXT_EEE", GetTouchScreenState);
 NX_HLE("_ZN2nn3hid19GetTouchScreenStateILm16EEEvPNS0_16TouchScreenStateIXT_EEE", GetTouchScreenState);
-NX_HLE("_ZN2nn3hid20GetTouchScreenStatesILm1EEEiPNS0_16TouchScreenStateIXT_EEEi", zero);
-NX_HLE("_ZN2nn3hid20GetTouchScreenStatesILm16EEEiPNS0_16TouchScreenStateIXT_EEEi", zero);
+NX_HLE("_ZN2nn3hid20GetTouchScreenStatesILm1EEEiPNS0_16TouchScreenStateIXT_EEEi", GetTouchScreenStates);
+NX_HLE("_ZN2nn3hid20GetTouchScreenStatesILm16EEEiPNS0_16TouchScreenStateIXT_EEEi", GetTouchScreenStates);
 NX_HLE("_ZN2nn3hid17InitializeGestureEv", noop);
 NX_HLE("_ZN2nn3hid16GetGestureStatesEPNS0_12GestureStateEi", zero);
 

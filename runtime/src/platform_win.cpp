@@ -390,7 +390,7 @@ static std::atomic<bool> g_keyboard_separate{false};
 static std::atomic<bool> g_mouse_gyro{false};
 static std::atomic<int> g_mouse_gyro_dx{0}, g_mouse_gyro_dy{0}, g_mouse_shake_mag{0};
 static std::atomic<bool> g_mouse_gyro_has_pos{false};
-static std::atomic<bool> g_mouse_camera{true};
+static std::atomic<bool> g_mouse_camera{false};
 static std::atomic<bool> g_mouse_camera_paused{false};
 static std::atomic<int> g_mouse_sensitivity{100};
 static std::atomic<int> g_mouse_cam_dx{0}, g_mouse_cam_dy{0};
@@ -1363,8 +1363,10 @@ static void toggle_fullscreen(HWND h) {
 }
 
 static bool mouse_camera_can_toggle() {
-    return g_mouse_camera.load(std::memory_order_relaxed) && g_window && g_window_focused.load(std::memory_order_relaxed) &&
-           !overlay::is_open() && !overlay::wants_mouse() && !overlay::wants_keyboard() && !pc_menu_open();
+    return g_mouse_camera.load(std::memory_order_relaxed) &&
+           g_keyboard_player.load(std::memory_order_relaxed) == 0 && g_window &&
+           g_window_focused.load(std::memory_order_relaxed) && !overlay::is_open() && !overlay::wants_mouse() &&
+           !overlay::wants_keyboard() && !pc_menu_open();
 }
 
 static bool mouse_camera_active() {
@@ -2592,9 +2594,7 @@ void read_pad(PadState& p) {
 
 bool read_touch(TouchPoint& out) {
     out = {};
-    if (g_keyboard_player.load(std::memory_order_relaxed) > 0 || !g_mouse_left_down.load(std::memory_order_relaxed) ||
-        pc_menu_open() || !g_window)
-        return false;
+    if (!g_mouse_left_down.load(std::memory_order_relaxed) || pc_menu_open() || !g_window) return false;
     RECT client{};
     if (!GetClientRect(g_window, &client)) return false;
     const int cw = std::max(1, int(client.right - client.left));

@@ -858,12 +858,14 @@ static void apply_aspect_env(PcMenuState& state) {
     const int disp_w = state.fullscreen ? init_mon.width : state.width;
     const int disp_h = state.fullscreen ? init_mon.height : state.height;
     const double disp_aspect = disp_h > 0 ? double(disp_w) / double(disp_h) : 0.0;
-    const bool uw = ratio == 1 || ratio == 2; char uw_res[32];
+    const bool uw = ratio == 1 || ratio == 2 || ratio == 3; char uw_res[32];
     if (uw && disp_w > 0 && disp_h > 0 && std::fabs(disp_aspect - target_aspect) / target_aspect <= 0.10)
         std::snprintf(uw_res, sizeof uw_res, "%dx%d", disp_w, disp_h);
     else
-        std::snprintf(uw_res, sizeof uw_res, "%s", ratio == 1 ? "2560x1080" : ratio == 2 ? "3840x1080" : "0");
-    _putenv_s("NX_ASPECT_PROFILE", ratio == 1 ? "21:9" : ratio == 2 ? "32:9" : "16:9");
+        std::snprintf(uw_res, sizeof uw_res, "%s",
+                      ratio == 1 ? "2560x1080" : ratio == 2 ? "3840x1080" : ratio == 3 ? "1920x1200" : "0");
+    _putenv_s("NX_ASPECT_PROFILE",
+              ratio == 1 ? "21:9" : ratio == 2 ? "32:9" : ratio == 3 ? "16:10" : "16:9");
     _putenv_s("NX_ULTRAWIDE", uw ? uw_res : "0");
     _putenv_s("NX_RESOLUTION", uw ? uw_res : "1920x1080");
     const char* flags[] = {"NX_TERRAIN_MOD_ASPECT_TEST", "NX_UW_POWERUP_TEST", "NX_UW_FLOWER_TEST",

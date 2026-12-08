@@ -14,6 +14,7 @@
 
 #include "nvn_draw_state.h"
 #include "nvn_ultrawide.h"
+#include <nx/game.h>
 #include "platform.h"
 #include "nvn_cpu_profile.h"
 
@@ -819,14 +820,18 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
             }
         }
     }
-    if (g_uw_wide && ui_pick && uw_vs_scaled(vs)) {
+    const bool is_ead_3d = nx::game::kInfo.program_id == 0x010028600EBDA000ull ||
+                           nx::game::kInfo.program_id == 0x01009BF0072D4000ull;
+    const Texture* primary_tex = t.color_count && t.colors[0] ? get<Texture>(t.colors[0]) : nullptr;
+    const bool ead_hdr_target = is_ead_3d && primary_tex && primary_tex->format == 0x3f;
+    if (g_uw_wide && ui_pick && !ead_hdr_target && uw_vs_scaled(vs)) {
         bool samples_wide = false;
         bool samples_hud_layer = false;
         bool samples_powerup_candidate = false;
         bool samples_powerup_icon = false;
         bool samples_stock_shadow = false;
         const uint32_t count = indexed ? uint32_t(c.i[0]) : uint32_t(c.i[1]);
-        for (const ResolvedTexture& r : g_textures.resolved) {
+        if (is_ead_3d || count <= 6) for (const ResolvedTexture& r : g_textures.resolved) {
             GpuImage* sampled = r.image;
             samples_wide |= sampled && sampled->uw;
             if (count > 6) continue;

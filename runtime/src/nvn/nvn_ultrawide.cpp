@@ -17,6 +17,7 @@
 
 #include "nvn.h"
 #include "nvn_pipeline.h"
+#include <nx/game.h>
 #include <nx/module.h>
 #include <nx/runtime.h>
 
@@ -45,7 +46,8 @@ float init_factor() {
         if (wh) aspect = double(ww) / wh;
     }
     float k = float(aspect / k169);
-    if (k < 1.02f) k = 1.0f;  // 16:9 and narrower: nothing to do
+    if (std::fabs(k - 1.0f) < 0.02f) k = 1.0f;  // near 16:9: nothing to do
+    if (k < 0.5f) k = 0.5f;
     if (k > 3.0f) k = 3.0f;
     log("nvn: ultrawide: display aspect %.4f, render targets widened by %.4f", aspect, double(k));
     return k;
@@ -64,7 +66,7 @@ uint32_t uw_widen(uint32_t w) {
 }
 
 bool uw_is_target(const Texture& t) {
-    if (!uw_on() || t.target != 1 || (t.flags & 4) || t.width < 16 || t.height < 9) return false;
+    if (!uw_on() || (t.target != 1 && t.target != 4) || (t.flags & 4) || t.width < 16 || t.height < 9) return false;
     return std::fabs(double(t.width) / double(t.height) - k169) / k169 <= 0.03;
 }
 
@@ -183,6 +185,7 @@ void cam_scan(bool throttled) {
 
 void uw_cameras(uint64_t present) {
     if (!uw_on()) return;
+    if (game::kInfo.program_id != 0x010015100B514000ull) return;
     static const bool off = std::getenv("NX_UW_CAMERA") && std::getenv("NX_UW_CAMERA")[0] == '0';
     if (off) return;
     static std::once_flag once;
@@ -534,3 +537,20 @@ bool patch_fragcoord_x_scale(const std::vector<uint32_t>& in, std::vector<uint32
 }
 
 }  // namespace nx::nvn
+
+namespace nx {
+
+float uw_aspect_scale() {
+    return nvn::uw_factor();
+}
+
+uint32_t uw_aspect_bits() {
+    const float k = nvn::uw_factor();
+    if (std::fabs(k - 1.0f) < 1e-4f) return 0x3fe38e39u;  // exact 16.0f / 9.0f
+    const float aspect = float((16.0 / 9.0) * double(k));
+    uint32_t bits = 0;
+    std::memcpy(&bits, &aspect, sizeof bits);
+    return bits;
+}
+
+}  // namespace nx

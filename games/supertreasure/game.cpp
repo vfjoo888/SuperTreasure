@@ -27,6 +27,8 @@
 
 namespace nx {
 
+float uw_aspect_scale();
+
 namespace nvn {
 int frame_cap();
 void wait_submits_so_far(int site);
@@ -698,11 +700,68 @@ void install_high_fps_hooks() {
         ok7 ? 1 : 0, model_ok, std::size(kModelDrawerDrawOffs));
 }
 
+Fn g_orig_proj_set = nullptr;
+Fn g_orig_proj_c1 = nullptr;
+Fn g_orig_proj_c2 = nullptr;
+Fn g_orig_shooter_aspect = nullptr;
+
+inline void scale_proj_aspect(CPU& c) {
+    const float k = uw_aspect_scale();
+    if (std::fabs(k - 1.0f) < 1e-4f) return;
+    const float aspect = c.v[3].f32[0];
+    if (std::fabs(aspect - 16.0f / 9.0f) < 0.08f) c.v[3].f32[0] = aspect * k;
+}
+
+void hook_proj_set(CPU& c) {
+    scale_proj_aspect(c);
+    g_orig_proj_set(c);
+}
+
+void hook_proj_c1(CPU& c) {
+    scale_proj_aspect(c);
+    g_orig_proj_c1(c);
+}
+
+void hook_proj_c2(CPU& c) {
+    scale_proj_aspect(c);
+    g_orig_proj_c2(c);
+}
+
+void hook_shooter_aspect(CPU& c) {
+    g_orig_shooter_aspect(c);
+    const float k = uw_aspect_scale();
+    if (std::fabs(k - 1.0f) < 1e-4f) return;
+    const float aspect = c.v[0].f32[0];
+    if (std::fabs(aspect - 16.0f / 9.0f) < 0.08f) c.v[0].f32[0] = aspect * k;
+}
+
+void install_ultrawide_hooks() {
+    const ModuleInfo* main_info = game_lib().main;
+    if (!main_info) return;
+    const LoadedModule* lm = module_at(main_info->base);
+    if (!lm) return;
+
+    auto hook_sym = [&](const char* sym, Fn hook, Fn& orig) {
+        const uint64_t addr = find_symbol(sym);
+        if (!addr || addr < main_info->base) return false;
+        return install_hook(lm, addr - main_info->base, hook, orig);
+    };
+
+    const bool p_set = hook_sym("_ZN4sead21PerspectiveProjection3setEffff", &hook_proj_set, g_orig_proj_set);
+    const bool p_c1 = hook_sym("_ZN4sead21PerspectiveProjectionC1Effff", &hook_proj_c1, g_orig_proj_c1);
+    const bool p_c2 = hook_sym("_ZN4sead21PerspectiveProjectionC2Effff", &hook_proj_c2, g_orig_proj_c2);
+    const bool p_shoot = hook_sym("_ZN2al19SimpleCameraShooter27calcAspectRatioByScreenSizeEii", &hook_shooter_aspect,
+                                  g_orig_shooter_aspect);
+    log("supertreasure: ultrawide projection hooks (set=%d c1=%d c2=%d shooter=%d, scale=%.4f)",
+        p_set ? 1 : 0, p_c1 ? 1 : 0, p_c2 ? 1 : 0, p_shoot ? 1 : 0, double(uw_aspect_scale()));
+}
+
 }  // namespace
 
 void game::after_init() {
     log("supertreasure: after_init");
     install_high_fps_hooks();
+    install_ultrawide_hooks();
 }
 
 void game::renderer_start() {

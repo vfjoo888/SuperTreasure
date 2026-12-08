@@ -568,6 +568,127 @@ const char* lt(LauncherText text) {
     return kLauncherText[language][text];
 }
 
+struct DlcUiText {
+    const char* folder_lbl;
+    const char* choose_title;
+    const char* folder_desc;
+    const char* install_lbl;
+    const char* install_desc;
+    const char* found_2;
+    const char* found_ep;
+    const char* found_sh;
+    const char* found_0;
+};
+
+const DlcUiText kDlcUiText[13] = {
+    // 0: English
+    {"DLCs folder", "Choose your DLCs folder",
+     "Folder containing Captain Toad DLCs (Special Episode / Shifty Shrine).", "Install DLCs",
+     "Copy the detected DLCs into the output folder (no recompilation needed).\n",
+     "2/2 DLCs found: Special Episode + Shifty Shrine",
+     "1/2 DLCs found: Special Episode (Shifty Shrine missing)",
+     "1/2 DLCs found: Shifty Shrine (Special Episode missing)",
+     "No Captain Toad DLCs found in this folder."},
+    // 1: Italiano
+    {"Cartella DLC", "Scegli la cartella dei DLC",
+     "Cartella che contiene i DLC di Captain Toad (Special Episode / Shifty Shrine).", "Installa DLC",
+     "Copia i DLC rilevati nella cartella di output (non serve ricompilare il gioco).\n",
+     "2/2 DLC trovati: Special Episode + Shifty Shrine",
+     "1/2 DLC trovati: Special Episode (Shifty Shrine mancante)",
+     "1/2 DLC trovati: Shifty Shrine (Special Episode mancante)",
+     "Nessun DLC di Captain Toad trovato in questa cartella."},
+    // 2: Deutsch
+    {"DLC-Ordner", "DLC-Ordner auswählen",
+     "Ordner mit den Captain-Toad-DLCs (Special Episode / Shifty Shrine).", "DLCs installieren",
+     "Erkannte DLCs in den Ausgabeordner kopieren (keine Neukompilierung nötig).\n",
+     "2/2 DLCs gefunden: Special Episode + Shifty Shrine",
+     "1/2 DLCs gefunden: Special Episode (Shifty Shrine fehlt)",
+     "1/2 DLCs gefunden: Shifty Shrine (Special Episode fehlt)",
+     "Keine Captain-Toad-DLCs in diesem Ordner gefunden."},
+    // 3: Français
+    {"Dossier DLC", "Choisir le dossier des DLC",
+     "Dossier contenant les DLC de Captain Toad (Special Episode / Shifty Shrine).", "Installer les DLC",
+     "Copier les DLC détectés dans le dossier de sortie (aucune recompilation requise).\n",
+     "2/2 DLC trouvés : Special Episode + Shifty Shrine",
+     "1/2 DLC trouvés : Special Episode (Shifty Shrine manquant)",
+     "1/2 DLC trouvés : Shifty Shrine (Special Episode manquant)",
+     "Aucun DLC de Captain Toad trouvé dans ce dossier."},
+    // 4: Español
+    {"Carpeta de DLC", "Elegir carpeta de DLC",
+     "Carpeta con los DLC de Captain Toad (Special Episode / Shifty Shrine).", "Instalar DLC",
+     "Copiar los DLC detectados en la carpeta de salida (no hace falta recompilar).\n",
+     "2/2 DLC encontrados: Special Episode + Shifty Shrine",
+     "1/2 DLC encontrados: Special Episode (falta Shifty Shrine)",
+     "1/2 DLC encontrados: Shifty Shrine (falta Special Episode)",
+     "No se encontraron DLC de Captain Toad en esta carpeta."},
+    // 5: 한국어
+    {"DLC 폴더", "DLC 폴더 선택",
+     "Captain Toad DLC(Special Episode / Shifty Shrine)가 있는 폴더입니다.", "DLC 설치",
+     "감지된 DLC를 출력 폴더에 복사합니다(재컴파일 불필요).\n",
+     "2/2 DLC 발견: Special Episode + Shifty Shrine",
+     "1/2 DLC 발견: Special Episode (Shifty Shrine 없음)",
+     "1/2 DLC 발견: Shifty Shrine (Special Episode 없음)",
+     "이 폴더에서 Captain Toad DLC를 찾지 못했습니다."},
+    // 6: 日本語
+    {"DLC フォルダー", "DLCフォルダーを選択",
+     "Captain Toad の DLC（Special Episode / Shifty Shrine）を含むフォルダーです。", "DLCをインストール",
+     "検出された DLC を出力フォルダーにコピーします（再ビルド不要）。\n",
+     "2/2 DLC を検出: Special Episode + Shifty Shrine",
+     "1/2 DLC を検出: Special Episode（Shifty Shrine なし）",
+     "1/2 DLC を検出: Shifty Shrine（Special Episode なし）",
+     "このフォルダーに Captain Toad の DLC が見つかりません。"},
+    // 7: العربية
+    {"مجلد DLC", "اختر مجلد DLC",
+     "مجلد يحتوي على إضافات Captain Toad (Special Episode / Shifty Shrine).", "تثبيت DLC",
+     "نسخ الإضافات المكتشفة إلى مجلد الإخراج (لا حاجة لإعادة البناء).\n",
+     "تم العثور على 2/2 DLC: Special Episode + Shifty Shrine",
+     "تم العثور على 1/2 DLC: Special Episode (ينقص Shifty Shrine)",
+     "تم العثور على 1/2 DLC: Shifty Shrine (ينقص Special Episode)",
+     "لم يتم العثور على إضافات Captain Toad في هذا المجلد."},
+    // 8: Русский
+    {"Папка DLC", "Выберите папку DLC",
+     "Папка с DLC для Captain Toad (Special Episode / Shifty Shrine).", "Установить DLC",
+     "Копировать найденные DLC в папку вывода (пересборка не требуется).\n",
+     "Найдено 2/2 DLC: Special Episode + Shifty Shrine",
+     "Найдено 1/2 DLC: Special Episode (нет Shifty Shrine)",
+     "Найдено 1/2 DLC: Shifty Shrine (нет Special Episode)",
+     "DLC для Captain Toad в этой папке не найдены."},
+    // 9: Türkçe
+    {"DLC klasörü", "DLC klasörünü seç",
+     "Captain Toad DLC'lerini (Special Episode / Shifty Shrine) içeren klasör.", "DLC'leri kur",
+     "Algılanan DLC'leri çıktı klasörüne kopyala (yeniden derleme gerekmez).\n",
+     "2/2 DLC bulundu: Special Episode + Shifty Shrine",
+     "1/2 DLC bulundu: Special Episode (Shifty Shrine eksik)",
+     "1/2 DLC bulundu: Shifty Shrine (Special Episode eksik)",
+     "Bu klasörde Captain Toad DLC'si bulunamadı."},
+    // 10: Nederlands
+    {"DLC-map", "Kies je DLC-map",
+     "Map met Captain Toad-DLC's (Special Episode / Shifty Shrine).", "DLC's installeren",
+     "Kopieer gevonden DLC's naar de uitvoermap (opnieuw compileren niet nodig).\n",
+     "2/2 DLC's gevonden: Special Episode + Shifty Shrine",
+     "1/2 DLC's gevonden: Special Episode (Shifty Shrine ontbreekt)",
+     "1/2 DLC's gevonden: Shifty Shrine (Special Episode ontbreekt)",
+     "Geen Captain Toad-DLC's gevonden in deze map."},
+    // 11: 简体中文
+    {"DLC 文件夹", "选择 DLC 文件夹",
+     "包含 Captain Toad DLC（Special Episode / Shifty Shrine）的文件夹。", "安装 DLC",
+     "将检测到的 DLC 复制到输出文件夹（无需重新编译）。\n",
+     "已找到 2/2 个 DLC：Special Episode + Shifty Shrine",
+     "已找到 1/2 个 DLC：Special Episode（缺少 Shifty Shrine）",
+     "已找到 1/2 个 DLC：Shifty Shrine（缺少 Special Episode）",
+     "此文件夹中未找到 Captain Toad DLC。"},
+    // 12: 繁體中文
+    {"DLC 資料夾", "選擇 DLC 資料夾",
+     "包含 Captain Toad DLC（Special Episode / Shifty Shrine）的資料夾。", "安裝 DLC",
+     "將偵測到的 DLC 複製到輸出資料夾（無需重新編譯）。\n",
+     "已找到 2/2 個 DLC：Special Episode + Shifty Shrine",
+     "已找到 1/2 個 DLC：Special Episode（缺少 Shifty Shrine）",
+     "已找到 1/2 個 DLC：Shifty Shrine（缺少 Special Episode）",
+     "此資料夾中找不到 Captain Toad DLC。"},
+};
+
+const DlcUiText& dlc_lt() { return kDlcUiText[std::clamp(overlay::menu_language(), 0, 12)]; }
+
 struct State {
     Kit kit;
     Config config;
@@ -678,13 +799,14 @@ State::DlcScanResult scan_dlc_folder(const fs::path& root) {
     return res;
 }
 
-std::string dlc_summary(const State::DlcScanResult& r, bool is_it) {
+std::string dlc_summary(const State::DlcScanResult& r) {
+    const DlcUiText& t = dlc_lt();
     const bool ep = !r.special_episode_dir.empty();
     const bool sh = !r.shifty_shrine_dir.empty();
-    if (ep && sh) return is_it ? "2/2 DLC trovati: Special Episode + Shifty Shrine" : "2/2 DLCs found: Special Episode + Shifty Shrine";
-    if (ep) return is_it ? "1/2 DLC trovati: Special Episode (Shifty Shrine mancante)" : "1/2 DLCs found: Special Episode (Shifty Shrine missing)";
-    if (sh) return is_it ? "1/2 DLC trovati: Shifty Shrine (Special Episode mancante)" : "1/2 DLCs found: Shifty Shrine (Special Episode missing)";
-    return is_it ? "Nessun DLC di Captain Toad trovato in questa cartella." : "No Captain Toad DLCs found in this folder.";
+    if (ep && sh) return t.found_2;
+    if (ep) return t.found_ep;
+    if (sh) return t.found_sh;
+    return t.found_0;
 }
 
 void install_dlcs_to_data_root(const State::DlcScanResult& r) {
@@ -1041,7 +1163,6 @@ void page_browse() {
     const bool romfs = mode == 2;
     const bool output = mode == 3;
     const bool dlc = mode == 4;
-    const bool is_it = std::string_view(lt(LtGameFiles)) == "File di gioco";
     const std::string& dir = g->browse_dir;
     const std::string resolved_dir = exefs ? resolve_exefs_dir(dir) : romfs ? resolve_romfs_dir(dir) : dir;
     if (g->browse_inspected != dir) {
@@ -1054,7 +1175,7 @@ void page_browse() {
     rows::begin("##browse", ImGui::GetContentRegionAvail().y);
     rows::section(exefs    ? lt(LtChooseExeFS)
                   : romfs  ? lt(LtChooseRomFS)
-                  : dlc    ? (is_it ? "Scegli la cartella dei DLC" : "Choose your DLCs folder")
+                  : dlc    ? dlc_lt().choose_title
                            : lt(LtChooseOutput));
     std::error_code ec;
     const bool ok = exefs   ? (folder_has(resolved_dir, "main") && folder_has(resolved_dir, "sdk"))
@@ -1076,7 +1197,7 @@ void page_browse() {
         use_desc = "Use this RomFS folder.\nDetected: " + g->browse_romfs_info.summary;
         if (resolved_dir != dir) use_desc += "\nSubfolder: " + resolved_dir;
     } else if (dlc) {
-        use_desc = dlc_summary(g->browse_dlc_info, is_it);
+        use_desc = dlc_summary(g->browse_dlc_info);
     } else {
         if (g->browse_output_info.ready) {
             use_desc = "Use this output folder.\nAll compiled game files are already present" +
@@ -1099,7 +1220,7 @@ void page_browse() {
             save_config(g->config);
             refresh_input_versions();
             install_dlcs_to_data_root(g->dlc_info);
-            g->note = dlc_summary(g->dlc_info, is_it);
+            g->note = dlc_summary(g->dlc_info);
             log("launcher: DLCs folder %s (%s)", dir.c_str(), g->note.c_str());
         } else {
             (exefs ? g->config.exefs : g->config.romfs) = resolved_dir;
@@ -1491,14 +1612,12 @@ void page_files() {
     }
     if (rows::action(lt(LtRomFSFolder), romfs.c_str(), romfs_desc.c_str(), true)) browse_open(2);
 
-    const bool is_it = std::string_view(lt(LtGameFiles)) == "File di gioco";
-    const char* dlc_label = is_it ? "Cartella DLC" : "DLCs folder";
+    const char* dlc_label = dlc_lt().folder_lbl;
     const std::string dlc_val = g->config.dlc.empty()
-                                    ? (g->dlc_info.any() ? dlc_summary(g->dlc_info, is_it) : std::string(lt(LtChoose)))
+                                    ? (g->dlc_info.any() ? dlc_summary(g->dlc_info) : std::string(lt(LtChoose)))
                                     : fit_path(g->config.dlc, dlc_label);
-    std::string dlc_desc = is_it ? "Cartella che contiene i DLC di Captain Toad (Special Episode / Shifty Shrine)."
-                                 : "Folder containing Captain Toad DLCs (Special Episode / Shifty Shrine).";
-    dlc_desc += "\n" + dlc_summary(g->dlc_info, is_it);
+    std::string dlc_desc = dlc_lt().folder_desc;
+    dlc_desc += "\n" + dlc_summary(g->dlc_info);
     if (!g->config.dlc.empty()) dlc_desc += ft.now_prefix + g->config.dlc;
     if (rows::action(dlc_label, dlc_val.c_str(), dlc_desc.c_str(), true, g->dlc_info.any())) browse_open(4);
 
@@ -1541,15 +1660,12 @@ void page_files() {
     if (rows::action(ready ? lt(LtSetUpAgain) : lt(LtSetUpGameFiles), "", why.c_str(), true, pair_ok && !ready))
         start_setup();
     if (!g->dlc_info.any()) rows::disable_next();
-    const char* install_dlc_lbl = is_it ? "Installa DLC" : "Install DLCs";
-    const std::string install_dlc_desc =
-        (is_it ? "Copia i DLC rilevati nella cartella di output (non serve ricompilare il gioco).\n"
-               : "Copy the detected DLCs into the output folder (no recompilation needed).\n") +
-        dlc_summary(g->dlc_info, is_it);
+    const char* install_dlc_lbl = dlc_lt().install_lbl;
+    const std::string install_dlc_desc = std::string(dlc_lt().install_desc) + dlc_summary(g->dlc_info);
     if (rows::action(install_dlc_lbl, "", install_dlc_desc.c_str(), true, g->dlc_info.any())) {
         install_dlcs_to_data_root(g->dlc_info);
         refresh_input_versions();
-        g->note = dlc_summary(g->dlc_info, is_it);
+        g->note = dlc_summary(g->dlc_info);
     }
     if (rows::action(lt(LtOpenDataFolder), "", (std::string(ft.open_out_desc) + cur_out).c_str(), true))
         plat::open_folder(cur_out);
@@ -2659,8 +2775,7 @@ void screen(float w, float h) {
             refresh_input_versions();
             if (!picked_dlc.empty()) {
                 install_dlcs_to_data_root(g->dlc_info);
-                const bool is_it = std::string_view(lt(LtGameFiles)) == "File di gioco";
-                g->note = dlc_summary(g->dlc_info, is_it);
+                g->note = dlc_summary(g->dlc_info);
             }
         }
     }

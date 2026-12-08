@@ -1844,6 +1844,7 @@ struct PlayerInputs {
     std::array<int, 4> slots{{-1, -1, -1, -1}};
     std::array<int, 4> styles{};  // 0 unknown, 1 Nintendo, 2 Xbox, 3 PlayStation
     std::array<std::string, 4> names{};
+    int keyboard_player = -1;
 };
 
 enum class JoyCon { None, Left, Right };
@@ -2222,6 +2223,7 @@ static PlayerInputs sample_players_uncached() {
     if (!manual) {
         result.players[0] = keyboard;
         result.connected[0] = true;
+        result.keyboard_player = 0;
         const bool separate = g_keyboard_separate.load();
         size_t next_player = separate ? 1 : 0;
         for (size_t slot = 0; slot < 4 && next_player < 4; ++slot) {
@@ -2247,8 +2249,11 @@ static PlayerInputs sample_players_uncached() {
                     if (!used[candidate] && present[candidate - 3]) { a = candidate; break; }
                 if (a >= 2) used[a] = true;
             }
-            if (a == 2) result.players[player] = keyboard, result.connected[player] = true;
-            else if (a >= 3 && a <= 6 && present[a - 3]) {
+            if (a == 2) {
+                result.players[player] = keyboard;
+                result.connected[player] = true;
+                result.keyboard_player = int(player);
+            } else if (a >= 3 && a <= 6 && present[a - 3]) {
                 result.players[player] = physical[a - 3];
                 result.connected[player] = true;
                 result.slots[player] = a - 3;
@@ -2428,6 +2433,28 @@ void read_pad_player(unsigned player, PadState& p) {
         if (overlay::enabled()) overlay::filter_pad(p);
         if (pc_menu_open()) p = {};
     } else if (overlay::is_open() || overlay::wants_keyboard() || pc_menu_open()) p = {};
+    if (inputs.keyboard_player == int(player)) {
+        if (mouse_camera_active() && !g_mouse_left_down.load(std::memory_order_relaxed)) {
+            const int dx = g_mouse_cam_dx.exchange(0, std::memory_order_relaxed);
+            const int dy = g_mouse_cam_dy.exchange(0, std::memory_order_relaxed);
+            if (dx != 0 || dy != 0) {
+                const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
+                const float dlen = std::sqrt(float(dx) * float(dx) + float(dy) * float(dy));
+                if (dlen >= 0.5f) {
+                    const float norm = std::min(1.0f, (dlen * sens) / 100.0f);
+                    const float out_mag = float(kStickMax) * std::min(1.0f, 0.18f * std::min(1.0f, norm * 4.0f) + 0.82f * norm);
+                    p.rx = int32_t(std::clamp(int64_t(p.rx) + std::lround((float(dx) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+                    p.ry = int32_t(std::clamp(int64_t(p.ry) + std::lround((-float(dy) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+                }
+            }
+        } else {
+            g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+            g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+        }
+    } else if (inputs.keyboard_player < 0 && player == 0) {
+        g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+        g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+    }
 }
 bool read_sixaxis(unsigned player, SixAxisState& out) {
     out = {};
@@ -2514,23 +2541,6 @@ void read_pad(PadState& p) {
     if (mapped.ly) p.ly = mapped.ly;
     if (mapped.rx) p.rx = mapped.rx;
     if (mapped.ry) p.ry = mapped.ry;
-    if (mouse_camera_active() && !g_mouse_left_down.load(std::memory_order_relaxed)) {
-        const int dx = g_mouse_cam_dx.exchange(0, std::memory_order_relaxed);
-        const int dy = g_mouse_cam_dy.exchange(0, std::memory_order_relaxed);
-        if (dx != 0 || dy != 0) {
-            const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
-            const float dlen = std::sqrt(float(dx) * float(dx) + float(dy) * float(dy));
-            if (dlen >= 0.5f) {
-                const float norm = std::min(1.0f, (dlen * sens) / 100.0f);
-                const float out_mag = float(kStickMax) * std::min(1.0f, 0.18f * std::min(1.0f, norm * 4.0f) + 0.82f * norm);
-                p.rx = int32_t(std::clamp(int64_t(p.rx) + std::lround((float(dx) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
-                p.ry = int32_t(std::clamp(int64_t(p.ry) + std::lround((-float(dy) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
-            }
-        }
-    } else {
-        g_mouse_cam_dx.store(0, std::memory_order_relaxed);
-        g_mouse_cam_dy.store(0, std::memory_order_relaxed);
-    }
 }
 
 bool read_touch(TouchPoint& out) {

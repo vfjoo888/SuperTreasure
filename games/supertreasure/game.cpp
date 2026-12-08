@@ -785,6 +785,10 @@ void install_ultrawide_hooks() {
 
 Fn g_orig_get_player_life = nullptr;
 Fn g_orig_add_player_life = nullptr;
+Fn g_orig_init_player_life = nullptr;
+Fn g_orig_fn_get_player_life = nullptr;
+Fn g_orig_fn_add_player_life = nullptr;
+Fn g_orig_fn_set_player_life = nullptr;
 Fn g_orig_player_damage_ctrl = nullptr;
 Fn g_orig_player_life_damage = nullptr;
 
@@ -806,6 +810,42 @@ void hook_add_player_life(CPU& c) {
         return;
     }
     if (g_orig_add_player_life) g_orig_add_player_life(c);
+}
+
+void hook_init_player_life(CPU& c) {
+    if (overlay::cheat_99_lives()) c.x[1] = 999;
+    if (g_orig_init_player_life) g_orig_init_player_life(c);
+}
+
+void hook_fn_get_player_life(CPU& c) {
+    if (overlay::cheat_99_lives()) {
+        if (valid_ptr(c.x[0])) {
+            const uint64_t file = ld<uint64_t>(c.x[0] + 0x10);
+            if (valid_ptr(file)) st<int32_t>(file + 0x20, 999);
+        }
+        c.x[0] = 999;
+        return;
+    }
+    if (g_orig_fn_get_player_life) g_orig_fn_get_player_life(c);
+}
+
+void hook_fn_add_player_life(CPU& c) {
+    if (overlay::cheat_99_lives()) {
+        if (static_cast<int32_t>(c.x[1]) < 0) return;
+        const uint64_t holder = c.x[0];
+        if (g_orig_fn_add_player_life) g_orig_fn_add_player_life(c);
+        if (valid_ptr(holder)) {
+            const uint64_t file = ld<uint64_t>(holder + 0x10);
+            if (valid_ptr(file)) st<int32_t>(file + 0x20, 999);
+        }
+        return;
+    }
+    if (g_orig_fn_add_player_life) g_orig_fn_add_player_life(c);
+}
+
+void hook_fn_set_player_life(CPU& c) {
+    if (overlay::cheat_99_lives()) c.x[1] = 999;
+    if (g_orig_fn_set_player_life) g_orig_fn_set_player_life(c);
 }
 
 void hook_player_damage_ctrl(CPU& c) {
@@ -830,9 +870,17 @@ void install_cheat_hooks() {
     };
     const bool l1 = hook_sym("_ZNK12GameDataFile13getPlayerLifeEv", &hook_get_player_life, g_orig_get_player_life);
     const bool l2 = hook_sym("_ZN12GameDataFile13addPlayerLifeEi", &hook_add_player_life, g_orig_add_player_life);
+    const bool l3 = hook_sym("_ZN12GameDataFile14initPlayerLifeEi", &hook_init_player_life, g_orig_init_player_life);
+    const bool l4 = hook_sym("_ZN16GameDataFunction13getPlayerLifeE22GameDataHolderAccessor",
+                             &hook_fn_get_player_life, g_orig_fn_get_player_life);
+    const bool l5 = hook_sym("_ZN16GameDataFunction13addPlayerLifeE20GameDataHolderWriteri",
+                             &hook_fn_add_player_life, g_orig_fn_add_player_life);
+    const bool l6 = hook_sym("_ZN16GameDataFunction13setPlayerLifeE22GameDataHolderAccessori",
+                             &hook_fn_set_player_life, g_orig_fn_set_player_life);
     const bool i1 = hook_sym("_ZN19PlayerDamageControl6damageEv", &hook_player_damage_ctrl, g_orig_player_damage_ctrl);
     const bool i2 = hook_sym("_ZN17PlayerLifeControl6damageEv", &hook_player_life_damage, g_orig_player_life_damage);
-    log("supertreasure: cheat hooks installed (life=%d/%d inv=%d/%d)", l1 ? 1 : 0, l2 ? 1 : 0, i1 ? 1 : 0, i2 ? 1 : 0);
+    log("supertreasure: cheat hooks installed (life=%d/%d/%d/%d/%d/%d inv=%d/%d)",
+        l1 ? 1 : 0, l2 ? 1 : 0, l3 ? 1 : 0, l4 ? 1 : 0, l5 ? 1 : 0, l6 ? 1 : 0, i1 ? 1 : 0, i2 ? 1 : 0);
 }
 
 }  // namespace

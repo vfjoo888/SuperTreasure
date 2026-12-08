@@ -15,6 +15,7 @@
 #include <nx/gamelib.h>
 #include <nx/module.h>
 #include <nx/runtime.h>
+#include "overlay/overlay.h"
 #include "platform.h"
 
 #include <algorithm>
@@ -782,12 +783,65 @@ void install_ultrawide_hooks() {
         p_set ? 1 : 0, p_c1 ? 1 : 0, p_c2 ? 1 : 0, p_upd ? 1 : 0, p_shoot ? 1 : 0, double(uw_aspect_scale()));
 }
 
+Fn g_orig_get_player_life = nullptr;
+Fn g_orig_add_player_life = nullptr;
+Fn g_orig_player_damage_ctrl = nullptr;
+Fn g_orig_player_life_damage = nullptr;
+
+void hook_get_player_life(CPU& c) {
+    if (overlay::cheat_99_lives() && valid_ptr(c.x[0])) {
+        st<int32_t>(c.x[0] + 0x20, 999);
+        c.x[0] = 999;
+        return;
+    }
+    if (g_orig_get_player_life) g_orig_get_player_life(c);
+}
+
+void hook_add_player_life(CPU& c) {
+    if (overlay::cheat_99_lives()) {
+        if (static_cast<int32_t>(c.x[1]) < 0) return;
+        const uint64_t self = c.x[0];
+        if (g_orig_add_player_life) g_orig_add_player_life(c);
+        if (valid_ptr(self)) st<int32_t>(self + 0x20, 999);
+        return;
+    }
+    if (g_orig_add_player_life) g_orig_add_player_life(c);
+}
+
+void hook_player_damage_ctrl(CPU& c) {
+    if (overlay::cheat_invincible()) return;
+    if (g_orig_player_damage_ctrl) g_orig_player_damage_ctrl(c);
+}
+
+void hook_player_life_damage(CPU& c) {
+    if (overlay::cheat_invincible()) return;
+    if (g_orig_player_life_damage) g_orig_player_life_damage(c);
+}
+
+void install_cheat_hooks() {
+    const ModuleInfo* main_info = game_lib().main;
+    if (!main_info) return;
+    const LoadedModule* lm = module_at(main_info->base);
+    if (!lm) return;
+    auto hook_sym = [&](const char* sym, Fn hook, Fn& orig) {
+        const uint64_t addr = find_symbol(sym);
+        if (!addr || addr < main_info->base) return false;
+        return install_hook(lm, addr - main_info->base, hook, orig);
+    };
+    const bool l1 = hook_sym("_ZNK12GameDataFile13getPlayerLifeEv", &hook_get_player_life, g_orig_get_player_life);
+    const bool l2 = hook_sym("_ZN12GameDataFile13addPlayerLifeEi", &hook_add_player_life, g_orig_add_player_life);
+    const bool i1 = hook_sym("_ZN19PlayerDamageControl6damageEv", &hook_player_damage_ctrl, g_orig_player_damage_ctrl);
+    const bool i2 = hook_sym("_ZN17PlayerLifeControl6damageEv", &hook_player_life_damage, g_orig_player_life_damage);
+    log("supertreasure: cheat hooks installed (life=%d/%d inv=%d/%d)", l1 ? 1 : 0, l2 ? 1 : 0, i1 ? 1 : 0, i2 ? 1 : 0);
+}
+
 }  // namespace
 
 void game::after_init() {
     log("supertreasure: after_init");
     install_high_fps_hooks();
     install_ultrawide_hooks();
+    install_cheat_hooks();
 }
 
 void game::renderer_start() {

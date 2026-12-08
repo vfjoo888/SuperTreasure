@@ -190,7 +190,7 @@ constexpr const char* kPhysical[kControlCount] = {
     "A / Cross", "B / Circle", "X / Square", "Y / Triangle", "LB / L1", "RB / R1", "LT / L2", "RT / R2",
     "Start / +", "Back / -", "L3 / LS", "R3 / RS", "D-pad Left", "D-pad Up", "D-pad Right", "D-pad Down",
 };
-constexpr int kTabs = 6;
+constexpr int kTabs = 7;
 
 namespace desc {
 constexpr const char* language = "Language of this menu.";
@@ -2564,8 +2564,8 @@ void cheats_tab(MenuContext& c) {
         {"Cheats",
          "Cheats",
          "Nextendo Online is active. Disable Nextendo Online in the Network tab to enable cheats.",
-         "99 lives",
-         "Locks player lives at 99 and prevents losing lives.",
+         "999 lives",
+         "Locks player lives at 999 and prevents losing lives.",
          "999 Flower Coins",
          "Locks flower coins at 999 and prevents spending or losing them.",
          "Invincibility",
@@ -2578,8 +2578,8 @@ void cheats_tab(MenuContext& c) {
         {"Trucchi",
          "Trucchi",
          "Nextendo Online è attivo. Disattiva Nextendo Online nella scheda Rete per abilitare i trucchi.",
-         "99 vite",
-         "Imposta le vite a 99 ed evita di perderle quando muori.",
+         "999 vite",
+         "Imposta le vite a 999 ed evita di perderle quando muori.",
          "999 monete fiore",
          "Blocca le monete fiore a 999 ed evita di spenderle o perderle.",
          "Invincibilità",
@@ -2592,8 +2592,8 @@ void cheats_tab(MenuContext& c) {
         {"Cheats",
          "Cheats",
          "Nextendo Online ist aktiv. Deaktiviere Nextendo Online im Tab Netzwerk, um Cheats zu aktivieren.",
-         "99 Leben",
-         "Legt die Leben auf 99 fest und verhindert den Verlust von Leben.",
+         "999 Leben",
+         "Legt die Leben auf 999 fest und verhindert den Verlust von Leben.",
          "999 Blumenmünzen",
          "Legt Blumenmünzen auf 999 fest und verhindert das Ausgeben oder Verlieren.",
          "Unverwundbarkeit",
@@ -2606,8 +2606,8 @@ void cheats_tab(MenuContext& c) {
         {"Codes",
          "Codes",
          "Nextendo Online est actif. Désactivez Nextendo Online dans l'onglet Réseau pour activer les codes.",
-         "99 vies",
-         "Verrouille les vies du joueur à 99 et empêche d'en perdre.",
+         "999 vies",
+         "Verrouille les vies du joueur à 999 et empêche d'en perdre.",
          "999 pièces fleur",
          "Verrouille les pièces fleur à 999 et empêche d'en dépenser ou d'en perdre.",
          "Invincibilité",
@@ -2620,8 +2620,8 @@ void cheats_tab(MenuContext& c) {
         {"Trucos",
          "Trucos",
          "Nextendo Online está activo. Desactiva Nextendo Online en la pestaña Red para activar los trucos.",
-         "99 vidas",
-         "Fija las vidas del jugador en 99 y evita perder vidas.",
+         "999 vidas",
+         "Fija las vidas del jugador en 999 y evita perder vidas.",
          "999 monedas flor",
          "Fija las monedas flor en 999 y evita gastarlas o perderlas.",
          "Invencibilidad",
@@ -2634,8 +2634,8 @@ void cheats_tab(MenuContext& c) {
         {"치트",
          "치트",
          "Nextendo Online이 활성화되어 있습니다. 치트를 사용하려면 네트워크 탭에서 Nextendo Online을 비활성화하세요.",
-         "목숨 99개",
-         "플레이어 목숨을 99개로 고정하고 줄어들지 않게 합니다.",
+         "목숨 999개",
+         "플레이어 목숨을 999개로 고정하고 줄어들지 않게 합니다.",
          "플라워 코인 999개",
          "플라워 코인을 999개로 고정하고 쓰거나 잃지 않게 합니다.",
          "무적",
@@ -2648,8 +2648,8 @@ void cheats_tab(MenuContext& c) {
         {"チート",
          "チート",
          "Nextendo Online が有効です。チートを有効にするにはネットワークタブで Nextendo Online を無効にしてください。",
-         "残機99",
-         "プレイヤーの残機を99に固定し、減らないようにします。",
+         "残機999",
+         "プレイヤーの残機を999に固定し、減らないようにします。",
          "フラワーコイン999枚",
          "フラワーコインを999枚に固定し、使ったり減ったりしないようにします。",
          "無敵",
@@ -2662,8 +2662,8 @@ void cheats_tab(MenuContext& c) {
         {"رموز الغش",
          "رموز الغش",
          "Nextendo Online نشط. عطّل Nextendo Online في تبويب الشبكة لتفعيل رموز الغش.",
-         "99 حياة",
-         "يثبّت عدد أرواح اللاعب عند 99 ويمنع فقدانها.",
+         "999 حياة",
+         "يثبّت عدد أرواح اللاعب عند 999 ويمنع فقدانها.",
          "999 عملة زهرة",
          "يثبّت عملات الزهور عند 999 ويمنع إنفاقها أو فقدانها.",
          "مناعة كاملة",
@@ -2676,8 +2676,8 @@ void cheats_tab(MenuContext& c) {
         {"Читы",
          "Читы",
          "Nextendo Online активен. Отключите Nextendo Online на вкладке Сеть, чтобы включить читы.",
-         "99 жизней",
-         "Фиксирует количество жизней на 99 и не даёт их терять.",
+         "999 жизней",
+         "Фиксирует количество жизней на 999 и не даёт их терять.",
          "999 цветочных монет",
          "Фиксирует цветочные монеты на 999 и не даёт их тратить или терять.",
          "Неуязвимость",
@@ -2690,8 +2690,8 @@ void cheats_tab(MenuContext& c) {
         {"Hileler",
          "Hileler",
          "Nextendo Online etkin. Hileleri etkinleştirmek için Ağ sekmesinde Nextendo Online'ı devre dışı bırakın.",
-         "99 can",
-         "Oyuncu canını 99'a sabitler ve can kaybetmeyi önler.",
+         "999 can",
+         "Oyuncu canını 999'a sabitler ve can kaybetmeyi önler.",
          "999 Çiçek Parası",
          "Çiçek paralarını 999'a sabitler ve harcanmasını veya kaybedilmesini önler.",
          "Yenilmezlik",
@@ -2704,8 +2704,8 @@ void cheats_tab(MenuContext& c) {
         {"Cheats",
          "Cheats",
          "Nextendo Online is actief. Schakel Nextendo Online uit op het tabblad Netwerk om cheats in te schakelen.",
-         "99 levens",
-         "Zet de levens op 99 en voorkomt dat je levens verliest.",
+         "999 levens",
+         "Zet de levens op 999 en voorkomt dat je levens verliest.",
          "999 Bloemmunten",
          "Zet bloemmunten op 999 en voorkomt dat je ze uitgeeft of verliest.",
          "Onoverwinnelijkheid",
@@ -2718,8 +2718,8 @@ void cheats_tab(MenuContext& c) {
         {"作弊",
          "作弊",
          "Nextendo Online 已启用。请在“网络”选项卡中禁用 Nextendo Online 以启用作弊。",
-         "99 条生命",
-         "将玩家生命锁定为 99 且不会减少。",
+         "999 条生命",
+         "将玩家生命锁定为 999 且不会减少。",
          "999 朵花币",
          "将花币锁定为 999 且不会消耗或减少。",
          "无敌",
@@ -2732,8 +2732,8 @@ void cheats_tab(MenuContext& c) {
         {"作弊",
          "作弊",
          "Nextendo Online 已啟用。請在「網路」分頁中停用 Nextendo Online 以啟用作弊。",
-         "99 條生命",
-         "將玩家生命鎖定為 99 且不會減少。",
+         "999 條生命",
+         "將玩家生命鎖定為 999 且不會減少。",
          "999 朵花幣",
          "將花幣鎖定為 999 且不會消耗或減少。",
          "無敵",
@@ -2756,11 +2756,14 @@ void cheats_tab(MenuContext& c) {
         s.cheat_99_lives = lives_99;
         settings_changed(true);
     }
-    if (online_on) rows::disable_next();
-    bool coins_999 = online_on ? false : s.cheat_999_flower_coins;
-    if (rows::toggle(cl.coins_999_label, &coins_999, false, cl.coins_999_desc) && !online_on) {
-        s.cheat_999_flower_coins = coins_999;
-        settings_changed(true);
+    const bool is_toad = std::strcmp(NX_GAME_NAME, "supertreasure") == 0;
+    if (!is_toad) {
+        if (online_on) rows::disable_next();
+        bool coins_999 = online_on ? false : s.cheat_999_flower_coins;
+        if (rows::toggle(cl.coins_999_label, &coins_999, false, cl.coins_999_desc) && !online_on) {
+            s.cheat_999_flower_coins = coins_999;
+            settings_changed(true);
+        }
     }
     if (online_on) rows::disable_next();
     bool invincible = online_on ? false : s.cheat_invincible;
@@ -2768,17 +2771,19 @@ void cheats_tab(MenuContext& c) {
         s.cheat_invincible = invincible;
         settings_changed(true);
     }
-    if (online_on) rows::disable_next();
-    bool moon_jump = online_on ? false : s.cheat_moon_jump;
-    if (rows::toggle(cl.moon_jump_label, &moon_jump, false, cl.moon_jump_desc) && !online_on) {
-        s.cheat_moon_jump = moon_jump;
-        settings_changed(true);
-    }
-    if (online_on) rows::disable_next();
-    bool yoshi_dmg = online_on ? false : s.cheat_yoshi_damage;
-    if (rows::toggle(cl.yoshi_damage_label, &yoshi_dmg, false, cl.yoshi_damage_desc) && !online_on) {
-        s.cheat_yoshi_damage = yoshi_dmg;
-        settings_changed(true);
+    if (!is_toad) {
+        if (online_on) rows::disable_next();
+        bool moon_jump = online_on ? false : s.cheat_moon_jump;
+        if (rows::toggle(cl.moon_jump_label, &moon_jump, false, cl.moon_jump_desc) && !online_on) {
+            s.cheat_moon_jump = moon_jump;
+            settings_changed(true);
+        }
+        if (online_on) rows::disable_next();
+        bool yoshi_dmg = online_on ? false : s.cheat_yoshi_damage;
+        if (rows::toggle(cl.yoshi_damage_label, &yoshi_dmg, false, cl.yoshi_damage_desc) && !online_on) {
+            s.cheat_yoshi_damage = yoshi_dmg;
+            settings_changed(true);
+        }
     }
     rows::end();
 }
@@ -2849,7 +2854,7 @@ void draw_menu(MenuContext& c) {
     ImGui::Dummy(ImVec2(0, 4 * k));
 
     const int lang_idx = std::clamp(s.language, 0, 12);
-    const char* names[kTabs] = {l.video, l.audio, l.controls, l.overlay, l.system, kDebugLabels[lang_idx].tab};
+    const char* names[kTabs] = {l.video, l.audio, l.controls, l.overlay, l.system, kCheatsTabNames[lang_idx], kDebugLabels[lang_idx].tab};
     int current = -1;
     // Tabs follow the keyboard / controller focus: moving onto a tab with the arrows or the D-pad shows it (next
     // frame), with no Enter or A needed. The mouse still selects by clicking. Only a change of focus moves the tab: L / R
@@ -2900,6 +2905,7 @@ void draw_menu(MenuContext& c) {
                 case 2: controls(c, l); break;
                 case 3: overlay_tab(c); break;
                 case 4: system_tab(c, l); break;
+                case 5: cheats_tab(c); break;
                 default: debug_tab(c); break;
             }
             ImGui::EndChild();

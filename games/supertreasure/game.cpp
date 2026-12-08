@@ -424,7 +424,7 @@ constexpr Fn kModelDrawerHooks[] = {
 
 // ---- Core 60 Hz Fixed-Timestep Loop Hooks -------------------------------------------------------
 
-bool high_fps_interp_enabled() { return nvn::frame_cap() > 60; }
+bool high_fps_interp_enabled() { return nvn::frame_cap() > 60 && !plat::fast_forward(); }
 
 void hook_proc_frame(CPU& c) {
     const uint64_t now = plat::monotonic_ns();
@@ -438,7 +438,7 @@ void hook_proc_frame(CPU& c) {
         g_run_calc = true;
         g_alpha = 1.0f;
         int ticks = 1;
-        if (nvn::frame_cap() < 60) {
+        if (nvn::frame_cap() < 60 && !plat::fast_forward()) {
             if (!g_prev_ns) {
                 g_prev_ns = now;
                 g_accum_ns = 0;

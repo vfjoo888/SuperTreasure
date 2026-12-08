@@ -7,6 +7,8 @@
 // device enables VK_KHR_portability_subset.
 #if !defined(_WIN32)
 #include <unistd.h>  // _exit (stdlib.h on Windows)
+#else
+#include <windows.h>
 #endif
 
 #include <algorithm>
@@ -239,6 +241,19 @@ bool init() {
     void** gpl_link = tail;
     if (gpl_ext) *tail = &fgpl, tail = &fgpl.pNext;
     p_vkGetPhysicalDeviceFeatures2(g_physical, &features);
+    if (!f13.dynamicRendering) {
+        log("nvn/vk: GPU %s (Vulkan %u.%u) does not support Vulkan 1.3 dynamicRendering",
+            props.deviceName, VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion));
+#ifdef _WIN32
+        char msg[512];
+        std::snprintf(msg, sizeof msg,
+                      "Your GPU or graphics driver (%s, Vulkan %u.%u) does not support Vulkan 1.3 Dynamic Rendering, "
+                      "which is required by SuperTreasure.\n\nPlease update your graphics driver or use a Vulkan 1.3-capable GPU.",
+                      props.deviceName, VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion));
+        MessageBoxA(nullptr, msg, "SuperTreasure - Unsupported GPU / Driver", MB_OK | MB_ICONERROR);
+#endif
+        return false;
+    }
     {
         // NX_GPL=0: off; NX_GPL=1: on (even without fast linking); default: on with graphicsPipelineLibrary and
         // fast linking (without it a link may cost a compile, and the old path is no worse), except on AMD's
@@ -304,7 +319,8 @@ bool init() {
         }
     }
     // NX_ASTC_DECODE=1|linear|srgb: the CPU decoder even where the GPU has ASTC (to compare the two on one GPU).
-    set_astc_native(g_features.textureCompressionASTC_LDR, g_features.textureCompressionBC);
+    set_astc_native(g_features.textureCompressionASTC_LDR, g_features.textureCompressionBC,
+                    props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
     log("nvn/vk: ASTC %s", astc_native() ? "native" : "decoded to RGBA8 at upload (no textureCompressionASTC_LDR)");
     log("nvn/vk: depthClamp %u, depthBiasClamp %u, depthBounds %u, depth clip control %u (extension %u)",
         g_features.depthClamp, g_features.depthBiasClamp, g_features.depthBounds, g_depth_clip_control,

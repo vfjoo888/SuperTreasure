@@ -60,6 +60,7 @@ void* vk_gipa();              // the loader's vkGetInstanceProcAddr
 VkQueue vk_queue();
 // nvn_fsr.cpp: FSR 1 upscaling of the presented image (NX_FSR, the overlay menu's Upscaling setting).
 void set_fsr(bool on, float sharpness_stops);
+void set_upscaler(int mode, float sharpness_stops);  // 0 Bilinear, 1 FSR 1, 2 Mitchell-Netravali
 bool fsr_active();
 // Upscales `src` into swapchain image `dst` (left in TRANSFER_DST_OPTIMAL) when FSR is on and `src` is smaller than
 // `extent`; false otherwise (the caller blits).
@@ -261,6 +262,8 @@ void prep_progress(uint64_t done, uint64_t total, bool visible, int kind);
 // (a cleared image with the overlay's screen on top). False: no device or no overlay.
 bool present_ui_frame();
 uint64_t gpu_vram_bytes();
+bool astc_bc3_auto_enabled();
+void set_astc_bc3_enabled(bool on);
 bool debug_snapshots_pending();  // NX_SNAP_*: this submit recorded snapshots (it is then waited for)
 
 // nvn_draw.cpp: replays one draw-related command; ends the render pass it may have open when asked.

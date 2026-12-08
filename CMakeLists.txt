@@ -70,7 +70,7 @@ else()
     set(NX_GLSL_TOOL "${NX_GLSLANG}")
     set(NX_GLSL_ARGS -V --target-env vulkan1.0 -x -o)
 endif()
-foreach(shader astc_decode.comp hdr_present.vert hdr_present.frag)
+foreach(shader astc_decode.comp bc3_encode.comp hdr_present.vert hdr_present.frag post/resample.comp)
     set(out "${NX_SHADER_OUT}/${shader}.inc")
     add_custom_command(OUTPUT "${out}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${NX_SHADER_OUT}"
@@ -490,6 +490,11 @@ else()
         target_link_libraries(${NX_GAME} PRIVATE ${NX_GAME_MODULES} xinput xaudio2 ole32 psapi winhttp ws2_32 secur32 crypt32 bcrypt)
     endif()
     if(WIN32)
+        # GUI subsystem: no empty console window when starting SuperTreasure.exe; logs still go to nx.log.
+        set_target_properties(${NX_GAME} PROPERTIES WIN32_EXECUTABLE TRUE)
+        if(MSVC)
+            target_link_options(${NX_GAME} PRIVATE /ENTRY:mainCRTStartup)
+        endif()
         target_link_libraries(${NX_GAME} PRIVATE SDL3::SDL3-static)
         # Switch 2 controllers over Bluetooth LE (runtime/src/switch2/): WinRT through its C ABI, whose headers come
         # with llvm-mingw; other Windows toolchains get a stub (no such controllers, everything else as before).

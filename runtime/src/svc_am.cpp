@@ -9,6 +9,8 @@
 #include <iterator>
 #include <string_view>
 
+#include <nx/runtime.h>
+
 #include "ipc.h"
 #include "platform.h"
 #include "svc_am.h"
@@ -277,6 +279,37 @@ std::shared_ptr<Service> application_functions() {
     });
 }
 
+std::shared_ptr<Service> library_applet_accessor() {
+    return svc("ILibraryAppletAccessor", [](Service& s) {
+        s.cmds[0] = [](IpcCtx& c) {  // GetAppletStateChangedEvent (immediately signaled)
+            auto ev = std::make_shared<EventState>();
+            ev->signaled = true;
+            c.out_copy.push_back(event_handle(ev));
+            return 0u;
+        };
+        s.cmds[1] = [](IpcCtx& c) { c.push<uint8_t>(1); return 0u; };   // IsCompleted
+        s.cmds[10] = [](IpcCtx&) { return 0u; };                         // Start
+        s.cmds[20] = [](IpcCtx&) { return 0u; };                         // RequestExit
+        s.cmds[25] = [](IpcCtx&) { return 0u; };                         // Terminate
+        s.cmds[30] = [](IpcCtx&) { return 0u; };                         // GetResult
+        s.cmds[100] = [](IpcCtx&) { return 0u; };                        // PushInData
+        s.cmds[101] = [](IpcCtx&) { return 0x0480u; };                   // PopOutData (no data)
+    });
+}
+
+std::shared_ptr<Service> library_applet_creator() {
+    return svc("ILibraryAppletCreator", [](Service& s) {
+        s.cmds[0] = [](IpcCtx& c) {  // CreateLibraryApplet
+            c.push_object(library_applet_accessor());
+            return 0u;
+        };
+        s.cmds[1] = [](IpcCtx& c) {  // CreateCustomizedLibraryApplet
+            c.push_object(library_applet_accessor());
+            return 0u;
+        };
+    });
+}
+
 std::shared_ptr<Service> application_proxy() {
     return svc("IApplicationProxy", [](Service& s) {
         s.cmds[0] = [](IpcCtx& c) { c.push_object(common_state_getter()); return 0u; };
@@ -285,7 +318,7 @@ std::shared_ptr<Service> application_proxy() {
         s.cmds[3] = [](IpcCtx& c) { c.push_object(std::make_shared<Service>("IAudioController")); return 0u; };
         s.cmds[4] = [](IpcCtx& c) { c.push_object(std::make_shared<Service>("IDisplayController")); return 0u; };
         s.cmds[10] = [](IpcCtx& c) { c.push_object(std::make_shared<Service>("IProcessWindingController")); return 0u; };
-        s.cmds[11] = [](IpcCtx& c) { c.push_object(std::make_shared<Service>("ILibraryAppletCreator")); return 0u; };
+        s.cmds[11] = [](IpcCtx& c) { c.push_object(library_applet_creator()); return 0u; };
         s.cmds[20] = [](IpcCtx& c) { c.push_object(application_functions()); return 0u; };
         s.cmds[1000] = [](IpcCtx& c) { c.push_object(std::make_shared<Service>("IDebugFunctions")); return 0u; };
     });
@@ -298,5 +331,60 @@ ServiceRegistrar reg_applet_oe("appletOE", [] {
 });
 
 }  // namespace
+
+static void eshop_noop(CPU& c) { c.x[0] = 0; }
+
+// Ignore eShop / Web applet launches cleanly so selecting Nintendo eShop in-game does not softlock.
+NX_HLE("_ZN2nn2ec11LaunchEShopERKNS_7account3UidENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec19ShowShopProductListEPKNS0_5NsUidEiPKc", eshop_noop);
+NX_HLE("_ZN2nn2ec19ShowShopProductListEPKNS0_5NsUidEiPKcRKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec21ShowShopCouponForMenuENS0_8CouponIdERKNS_7account3UidENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec22ShowShopEnterCodeSceneERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec22ShowShopEnterCodeSceneEv", eshop_noop);
+NX_HLE("_ZN2nn2ec22ShowShopProductDetailsENS0_5NsUidE", eshop_noop);
+NX_HLE("_ZN2nn2ec22ShowShopProductDetailsENS0_5NsUidERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec23ShowShopSettingsForMenuERKNS_7account3UidENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec24ShowShopAddOnContentListENS_13ApplicationIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec24ShowShopAddOnContentListENS_13ApplicationIdERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec24ShowShopAddOnContentListERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec24ShowShopAddOnContentListEv", eshop_noop);
+NX_HLE("_ZN2nn2ec24ShowShopSubscriptionListENS_13ApplicationIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec24ShowShopSubscriptionListENS_13ApplicationIdERKNS0_8CourseIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec24ShowShopSubscriptionListENS_13ApplicationIdERKNS0_8CourseIdERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec24ShowShopSubscriptionListENS_13ApplicationIdERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec24ShowShopSubscriptionListERKNS0_8CourseIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec24ShowShopSubscriptionListERKNS0_8CourseIdERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec24ShowShopSubscriptionListERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec24ShowShopSubscriptionListEv", eshop_noop);
+NX_HLE("_ZN2nn2ec26ShowShopConsumableItemListENS_13ApplicationIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec26ShowShopConsumableItemListENS_13ApplicationIdERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec26ShowShopConsumableItemListERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec26ShowShopConsumableItemListEv", eshop_noop);
+NX_HLE("_ZN2nn2ec28ShowShopConsumableItemDetailENS_13ApplicationIdERKNS0_12ConsumableIdENS0_5NsUidE", eshop_noop);
+NX_HLE("_ZN2nn2ec28ShowShopConsumableItemDetailENS_13ApplicationIdERKNS0_12ConsumableIdENS0_5NsUidERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec28ShowShopConsumableItemDetailERKNS0_12ConsumableIdENS0_5NsUidE", eshop_noop);
+NX_HLE("_ZN2nn2ec28ShowShopConsumableItemDetailERKNS0_12ConsumableIdENS0_5NsUidERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec29ShowShopInformationWithParamsEPKcRKNS_7account3UidENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec29ShowShopRedownloadListForMenuERKNS_7account3UidENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec30ShowShopApplicationInformationENS_13ApplicationIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec30ShowShopApplicationInformationENS_13ApplicationIdERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec30ShowShopApplicationInformationERKNS_7account10UserHandleE", eshop_noop);
+NX_HLE("_ZN2nn2ec30ShowShopApplicationInformationEv", eshop_noop);
+NX_HLE("_ZN2nn2ec31ShowShopAddOnContentListForMenuENS_13ApplicationIdERKNS_7account3UidENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec34ShowShopAddOnContentDetailsForMenuENS0_5NsUidERKNS_7account3UidENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec36ShowShopMembershipServiceInformationERKNS_7account3UidENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec36ShowShopMembershipServiceInformationERKNS_7account3UidENS_13ApplicationIdENS0_29MembershipServiceGuidedReasonENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec36ShowShopPreinstallInformationForMenuERKNS_7account3UidENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS0_5NsUidERKNS_7account3UidENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS0_5NsUidERKNS_7account3UidENS0_8SourceIdEPKc", eshop_noop);
+NX_HLE("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS0_5NsUidERKNS_7account3UidEbNS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS_13ApplicationIdERKNS_7account3UidENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS_13ApplicationIdERKNS_7account3UidENS0_8SourceIdEPKc", eshop_noop);
+NX_HLE("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS_13ApplicationIdERKNS_7account3UidERKNS0_15AdditionalParamENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec37ShowShopApplicationInformationForMenuENS_13ApplicationIdERKNS_7account3UidEbNS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec39ShowShopApplicationInformationForAppletENS_3ncm13ApplicationIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec43ShowShopMembershipServiceInformationForMenuERKNS_7account3UidENS_13ApplicationIdENS0_29MembershipServiceGuidedReasonENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn2ec51ShowShopMembershipServiceContractInformationForMenuERKNS_7account3UidENS0_8SourceIdE", eshop_noop);
+NX_HLE("_ZN2nn3web11ShowWebPageEPNS0_18WebPageReturnValueERKNS0_14ShowWebPageArgE", eshop_noop);
 
 }  // namespace nx

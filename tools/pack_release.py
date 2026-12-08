@@ -40,9 +40,10 @@ import tarfile
 import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GAME = "wonder"
+GAME = "supertreasure"
+EXE_BASE = "SuperTreasure"
 WIN = os.name == "nt"
-TOP = "SuperWonders"
+TOP = "SuperTreasure"
 PY_MODULES = ("capstone", "lz4", "zstandard", "fontTools")
 
 
@@ -158,9 +159,7 @@ def pack_kit(kit, a):
         copy(f, os.path.join(kit, "recomp", os.path.basename(f)))
     copy(os.path.join(REPO, "tools", "nso2bin.py"), os.path.join(kit, "tools", "nso2bin.py"))
     copy(os.path.join(REPO, "tools", "fonts", "make_button_font.py"), os.path.join(kit, "tools", "fonts", "make_button_font.py"))
-    copy(os.path.join(REPO, "tools", "wonder_menu_mod.py"), os.path.join(kit, "tools", "wonder_menu_mod.py"))
-    for f in ("wonder_uw_map_hud.py", "wonder_uw_screen_backgrounds.py", "wonder_uw_prepare.py", "renodx_wonder.py"):
-        copy(os.path.join(REPO, "tools", f), os.path.join(kit, "tools", f))
+    copy(os.path.join(REPO, "tools", "supertreasure_uw_layouts.py"), os.path.join(kit, "tools", "supertreasure_uw_layouts.py"))
     open(os.path.join(kit, "tools", "__init__.py"), "w").close()
     for f in glob.glob(os.path.join(REPO, "tools", "maxwell", "*.py")):
         copy(f, os.path.join(kit, "tools", "maxwell", os.path.basename(f)))
@@ -272,7 +271,7 @@ def _rl_slider(sid, label, key, minimum, maximum, step, default, fmt="%d", help=
 def recomplauncher_json(version):
     """RecompLauncher's setup profile (docs/DEVELOPERS.md there): it starts our setup headless with the player's
     folder, then starts the program to play. The program's own launcher stays out of the way (--play)."""
-    exe = f"{GAME}.exe" if WIN else GAME
+    exe = f"{EXE_BASE}.exe" if WIN else GAME
     lib_name = f"{GAME}_game.dll" if WIN else f"lib{GAME}_game.so"
     if WIN:
         prepare_program = ["game-build/python/python.exe"]
@@ -280,7 +279,7 @@ def recomplauncher_json(version):
                         "--romfs", "{input:game}/romfs", "--data-root", "{install}/data"]
         start_program = [exe]
     else:
-        appimage = f"SuperWonders-v{version}-Linux-x64.AppImage"
+        appimage = f"SuperTreasure-v{version}-Linux-x64.AppImage"
         # RecompLauncher prefers the AppImage when present; an extracted tarball falls back
         # to the included setup runner and native executable.
         prepare_program = [appimage, "game-build/recomp-setup"]
@@ -341,6 +340,12 @@ def recomplauncher_json(version):
         _rl_choice("button_icons", "Button icons", "button_icons", [
             ("Automatic", "0"), ("Nintendo", "1"), ("Xbox", "2"), ("PlayStation", "3"),
         ], "0", group="Controls", help="Applies after restarting the game."),
+        _rl_toggle("mouse_camera", "Mouse camera", "mouse_camera", "0", group="Controls",
+                   help="Move the mouse to rotate the camera. Hold Left Mouse Button for pointer/touch."),
+        _rl_choice("mouse_sensitivity", "Mouse sensitivity", "mouse_sensitivity", [
+            ("50%", "50"), ("100%", "100"), ("150%", "150"), ("200%", "200"),
+            ("300%", "300"), ("400%", "400"), ("500%", "500"),
+        ], "100", group="Controls", when={"mouse_camera": "1"}),
         _rl_slider("rumble", "Controller rumble", "rumble", 0, 100, 10, "100", group="Controls",
                    help="Controller vibration strength percentage."),
         _rl_toggle("keyboard_separate", "Separate keyboard player", "keyboard_separate", "0", group="Controls",
@@ -348,13 +353,17 @@ def recomplauncher_json(version):
         _rl_toggle("mouse_gyro", "Mouse shake (gyro)", "mouse_gyro", "0", group="Controls",
                    help="Shaking the mouse triggers motion shake and hides the cursor in-game."),
 
+        # Cheats
+        _rl_toggle("cheat_99_lives", "999 lives", "cheat_99_lives", "0", group="Cheats",
+                   help="Locks player lives at 999 and prevents losing lives."),
+        _rl_toggle("cheat_invincible", "Invincibility", "cheat_invincible", "0", group="Cheats",
+                   help="Makes Captain Toad and Toadette immune to enemy and hazard damage."),
+
         # Language & Interface
         _rl_choice("game_language", "Game language", "game_language", [
-            ("English", "0"), ("Italiano", "1"), ("Deutsch", "2"), ("Français", "3"),
-            ("Português (Brasil)", "4"), ("Español", "5"), ("한국어", "6"), ("日本語", "7"),
-            ("Nederlands", "8"), ("Русский", "9"), ("Simplified Chinese", "10"),
-            ("Traditional Chinese", "11"), ("Português", "12"), ("Español (Latinoamérica)", "13"),
-            ("Français (Canada)", "14"), ("English (UK)", "15"), ("Thai", "16"), ("Polski", "17"),
+            ("English (US)", "0"), ("English (UK)", "15"), ("Italiano", "1"), ("Deutsch", "2"),
+            ("Français", "3"), ("Français (Canada)", "14"), ("Español", "5"),
+            ("Español (Latinoamérica)", "13"), ("Nederlands", "8"), ("日本語", "7"),
         ], "0", group="Language & Interface", extra_set={"game_language_version": "2"}),
         _rl_choice("language", "Menu language", "language", [
             ("English", "0"), ("Italiano", "1"), ("Deutsch", "2"), ("Français", "3"),
@@ -419,13 +428,13 @@ def recomplauncher_json(version):
     return {
         "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
         "format": 1,
-        "name": "SuperWonders",
-        "repo": "vfjoo888/SuperWonders",
+        "name": "SuperTreasure",
+        "repo": "vfjoo888/SuperTreasure",
         "inputs": [{
             "id": "game",
             "role": "game",
             "formats": [{"type": "folder"}],
-            "label": "Your Super Mario Bros. Wonder game files, extracted, version 1.0.0 or 1.2.1: a folder holding exefs and romfs.",
+            "label": "Your Captain Toad: Treasure Tracker game files, extracted (v1.4.2): a folder holding exefs and romfs.",
             "check": {"file": "exefs/main"},
         }],
         "prepare": {
@@ -433,6 +442,7 @@ def recomplauncher_json(version):
             "args": prepare_args,
             "done": [f"{{install}}/data/game/{lib_name}"],
             "label": "Builds the game code and the shaders from your game files (about 15 minutes, once)",
+            "timeout": 7200,
         },
         "start": {"program": start_program, "args": ["--play"], "env": {"NX_DATA_ROOT": "{install}/data"}},
         "config": [{"id": "main", "format": "ini", "file": [{"path": "{install}/data/pc-settings.ini"}],
@@ -440,6 +450,7 @@ def recomplauncher_json(version):
         "groups": [
             {"id": "Audio"},
             {"id": "Controls"},
+            {"id": "Cheats"},
             {"id": "Language & Interface"},
             {"id": "Overlay & Speedrun"},
             {"id": "HDR", "advanced": True},
@@ -447,14 +458,17 @@ def recomplauncher_json(version):
         ],
         "settings": settings,
         "saves": ["{install}/data/user/save"],
-        "folders": {"logs": [{"path": "{install}/data"}]},
-        "actions": [{"id": "open_logs", "label": "Open log folder", "open": "logs"}],
+        "folders": {"logs": [{"path": "{install}/data"}], "mods": [{"path": "{install}/data/mods"}]},
+        "actions": [
+            {"id": "open_logs", "label": "Open log folder", "open": "logs"},
+            {"id": "open_mods", "label": "Open mods folder", "open": "mods"},
+        ],
         "looks": {"allowed": True, "graphics": "vulkan"},
         "system": {
             "windows": {"version": "10", "graphics": {"vulkan": "1.3"}},
             "linux": {"graphics": {"vulkan": "1.3"}},
         },
-        "exit_codes": {"0": "ok", "1": "SuperWonders stopped with an error: its log is data/nx.log"},
+        "exit_codes": {"0": "ok", "1": "SuperTreasure stopped with an error: its log is data/nx.log"},
     }
 
 
@@ -560,27 +574,27 @@ def privacy_check(folder):
 
 
 def write_manifest(folder, version):
-    lines = ["superwonders-update-manifest 1", f"version {version}"]
+    lines = ["supertreasure-update-manifest 1", f"version {version}"]
     for base, dirs, files in os.walk(folder):
         dirs.sort()
         for name in sorted(files):
             p = os.path.join(base, name)
             rel = os.path.relpath(p, folder).replace(os.sep, "/")
-            if rel == "superwonders-manifest.txt" or os.path.islink(p):  # (links come with the archive, not the list)
+            if rel == "supertreasure-manifest.txt" or os.path.islink(p):  # (links come with the archive, not the list)
                 continue
             h = hashlib.sha256()
             with open(p, "rb") as f:
                 for chunk in iter(lambda: f.read(1 << 20), b""):
                     h.update(chunk)
             lines.append(f"f {h.hexdigest()} {os.path.getsize(p)} {rel}")
-    with open(os.path.join(folder, "superwonders-manifest.txt"), "w", encoding="utf-8", newline="\n") as f:
+    with open(os.path.join(folder, "supertreasure-manifest.txt"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     return len(lines) - 2
 
 
 def archive(out, folder, version):
     if WIN:
-        name = f"SuperWonders-v{version}-Windows-x64.zip"
+        name = f"SuperTreasure-v{version}-Windows-x64.zip"
         with zipfile.ZipFile(os.path.join(out, name), "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             for base, dirs, files in os.walk(folder):
                 dirs.sort()
@@ -588,7 +602,7 @@ def archive(out, folder, version):
                     p = os.path.join(base, f)
                     z.write(p, TOP + "/" + os.path.relpath(p, folder).replace(os.sep, "/"))
     else:
-        name = f"SuperWonders-v{version}-Linux-x64.tar.gz"
+        name = f"SuperTreasure-v{version}-Linux-x64.tar.gz"
         with tarfile.open(os.path.join(out, name), "w:gz") as t:
             t.add(folder, arcname=TOP)
     return os.path.join(out, name)
@@ -599,7 +613,7 @@ def main():
     ap.add_argument("--build", required=True, help="a build folder with NX_GAME_LIBRARY=ON")
     ap.add_argument("--out", required=True)
     ap.add_argument("--version", default=open(os.path.join(REPO, "VERSION")).read().strip())
-    ap.add_argument("--repo", default="vfjoo888/SuperWonders", help="the GitHub repository SuperWonders Update checks (owner/name)")
+    ap.add_argument("--repo", default="vfjoo888/SuperTreasure", help="the GitHub repository SuperTreasure Update checks (owner/name)")
     ap.add_argument("--sign", help="the repository owner's release key (PEM): writes <archive>.sig (docs/RELEASES.md)")
     ap.add_argument("--pubkey", default="", help="the release key's public half (tools/sign_update.py --public), for "
                                                   "update.ini: then only releases signed with it are installed")
@@ -620,14 +634,20 @@ def main():
     folder = os.path.join(out, TOP)
     if os.path.exists(folder):
         shutil.rmtree(folder)
-    exe = f"{GAME}.exe" if WIN else GAME
-    program = [exe] + (["libc++.dll", "libunwind.dll", "renhdrum.dll"] if WIN else [])
-    for f in program:
-        if not os.path.isfile(os.path.join(a.build, f)):
-            raise SystemExit(f"{a.build}: no {f} (a build with NX_GAME_LIBRARY=ON)")
-        copy(os.path.join(a.build, f), os.path.join(folder, f))
+    exe = f"{EXE_BASE}.exe" if WIN else GAME
+    if not os.path.isfile(os.path.join(a.build, exe)):
+        raise SystemExit(f"{a.build}: no {exe} (a build with NX_GAME_LIBRARY=ON)")
+    copy(os.path.join(a.build, exe), os.path.join(folder, exe))
+    if WIN:
+        if not os.path.isfile(os.path.join(a.build, "renhdrum.dll")):
+            raise SystemExit(f"{a.build}: no renhdrum.dll (a build with NX_GAME_LIBRARY=ON)")
+        copy(os.path.join(a.build, "renhdrum.dll"), os.path.join(folder, "renhdrum.dll"))
+        for dll in ("libc++.dll", "libunwind.dll", "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll"):
+            p = os.path.join(a.build, dll)
+            if os.path.isfile(p):
+                copy(p, os.path.join(folder, dll))
     # The runtime selects launcher or direct game boot from its executable name.
-    launcher_exe = f"{GAME}-launcher" + (".exe" if WIN else "")
+    launcher_exe = f"{EXE_BASE}-launcher" + (".exe" if WIN else "")
     copy(os.path.join(a.build, exe), os.path.join(folder, launcher_exe))
     if os.path.isfile(os.path.join(a.build, f"{GAME}_game.dll")) or os.path.isfile(os.path.join(a.build, f"lib{GAME}_game.so")):
         print("note: the build's game code library is not packed (it holds the game)")

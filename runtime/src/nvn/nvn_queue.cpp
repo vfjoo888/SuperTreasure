@@ -445,14 +445,27 @@ uint64_t pace_present(int interval) {
             return 0;
         }
         const uint64_t wait_ns = custom_next - now;
-        // High-res waitable timer wakes within ~0.5 ms (wider spin at >=120 FPS on Windows to absorb scheduler jitter).
+        // Sleep for most of the remaining interval, then spin only for the timer's wakeup
+        // uncertainty. A fixed 4.5 ms margin at 240 Hz kept an entire core busy between frames.
 #ifdef _WIN32
-        const uint64_t kSpinMarginNs = custom_fps >= 200 ? 4'500'000ull : custom_fps >= 120 ? 3'000'000ull : 500'000ull;
+        static uint64_t spin_margin_ns = 500'000;
+        const uint64_t kSpinMarginNs = spin_margin_ns;
 #else
         constexpr uint64_t kSpinMarginNs = 500'000ull;
 #endif
-        if (wait_ns > kSpinMarginNs) plat::sleep_ns(int64_t(wait_ns - kSpinMarginNs));
-        while (plat::monotonic_ns() < custom_next) plat::yield();
+        if (wait_ns > kSpinMarginNs) {
+            const uint64_t sleep_ns = wait_ns - kSpinMarginNs;
+            plat::sleep_ns(int64_t(sleep_ns));
+#ifdef _WIN32
+            const uint64_t woke = plat::monotonic_ns();
+            const uint64_t overshoot = woke > now + sleep_ns ? woke - now - sleep_ns : 0;
+            // React quickly to late wakeups and decay slowly after the load passes. Bound the
+            // spin so a preemption cannot turn subsequent frames into full-frame busy waits.
+            const uint64_t wanted = std::clamp(overshoot + 100'000ull, 200'000ull, 2'000'000ull);
+            spin_margin_ns = wanted > spin_margin_ns ? wanted : spin_margin_ns - (spin_margin_ns - wanted) / 32;
+#endif
+        }
+        while (plat::monotonic_ns() < custom_next) plat::cpu_pause();
         const uint64_t done = plat::monotonic_ns();
         return done > now ? done - now : 0;
     }

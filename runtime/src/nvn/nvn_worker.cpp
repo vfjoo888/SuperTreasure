@@ -28,16 +28,17 @@ bool g_started = false;
 
 bool enabled() {
     static const bool on = [] {
-        // Off unless NX_REPLAY_THREAD=1: with the replay a frame behind, the course's render passes multiplied
-        // (1.3 M ended by target changes against 125 k) and it ran slower (docs/nvn/DEBUG.md #40).
+        // Enabled by default (NX_REPLAY_THREAD=0 disables): games/supertreasure/game.cpp waits for
+        // pending submits before mutating interpolated UBOs, so gpu_present + pace_present overlap safely.
         const char* e = std::getenv("NX_REPLAY_THREAD");
-        return e && e[0] == '1';
+        return !(e && e[0] == '0');
     }();
     return on;
 }
 
 void run() {
     plat::set_thread_name("nvn replay");
+    plat::set_thread_high_priority();
     for (;;) {
         std::pair<uint64_t, std::function<void()>> job;
         {

@@ -100,6 +100,9 @@ uint64_t g_accum_ns = 0;
 uint64_t g_report_ns = 0;
 uint64_t g_report_frames = 0;
 uint64_t g_report_ticks = 0;
+uint64_t g_prof_draw_ns = 0;
+uint64_t g_prof_move_ns = 0;
+uint64_t g_prof_interp_ns = 0;
 
 // ---- Math & Camera Interpolation ----------------------------------------------------------------
 
@@ -380,12 +383,14 @@ void interpolate_model_drawer(CPU& c, uint64_t drawer) {
     const uint64_t direct_items = ld<uint64_t>(drawer + 0x28);
     if (direct_cnt <= 0 || direct_cnt > 4096 || !valid_ptr(direct_items)) return;
 
+    const uint64_t t_interp0 = plat::monotonic_ns();
     const uint64_t saved_x0 = c.x[0], saved_x1 = c.x[1];
     for (int32_t m = 0; m < direct_cnt; ++m) {
         interpolate_model_cafe(c, ld<uint64_t>(direct_items + uint64_t(m) * 8));
     }
     c.x[0] = saved_x0;
     c.x[1] = saved_x1;
+    g_prof_interp_ns += plat::monotonic_ns() - t_interp0;
 }
 
 template <size_t I>
@@ -481,9 +486,9 @@ void hook_proc_frame(CPU& c) {
     }
 
     ++g_render_frame;
+    const uint64_t t_proc0 = plat::monotonic_ns();
     g_orig_proc_frame(c);
-    camera_restore();
-    models_restore();
+    g_prof_draw_ns += plat::monotonic_ns() - t_proc0;
 
     ++g_report_frames;
     if (g_run_calc) ++g_report_ticks;
@@ -501,8 +506,14 @@ void hook_proc_frame(CPU& c) {
         const double sec = double(now - g_report_ns) / 1e9;
         const double render_fps = double(g_report_frames) / sec;
         const double logic_hz = double(g_report_ticks) / sec;
-        log("supertreasure: high-fps render=%.1f fps, logic=%.1f Hz (cap=%d)",
-            render_fps, logic_hz, nvn::frame_cap());
+        log("supertreasure: high-fps render=%.1f fps, logic=%.1f Hz (cap=%d, proc=%.2fms, move=%.2fms, interp=%.2fms)",
+            render_fps, logic_hz, nvn::frame_cap(),
+            g_report_frames ? double(g_prof_draw_ns) / 1e6 / double(g_report_frames) : 0.0,
+            g_report_ticks ? double(g_prof_move_ns) / 1e6 / double(g_report_ticks) : 0.0,
+            g_report_frames ? double(g_prof_interp_ns) / 1e6 / double(g_report_frames) : 0.0);
+        g_prof_draw_ns = 0;
+        g_prof_move_ns = 0;
+        g_prof_interp_ns = 0;
         g_report_ns = now;
         g_report_frames = 0;
         g_report_ticks = 0;
@@ -554,6 +565,7 @@ void hook_game_system_movement(CPU& c) {
     }
 
     if (g_run_calc) {
+        const uint64_t t_m0 = plat::monotonic_ns();
         g_orig_game_system_movement(c);
         for (int t = 1; t < g_ticks_this_frame; ++t) {
             if (g_fn_clear_graphics && valid_ptr(kit)) {
@@ -565,6 +577,7 @@ void hook_game_system_movement(CPU& c) {
             c.x[0] = game_sys;
             g_orig_game_system_movement(c);
         }
+        g_prof_move_ns += plat::monotonic_ns() - t_m0;
         if (valid_ptr(kit)) g_last_ticked_kit = kit;
         if (high_fps_interp_enabled() && valid_ptr(kit)) {
             camera_capture(kit);

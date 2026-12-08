@@ -1750,9 +1750,10 @@ void system_tab(MenuContext& c, const Labels& l) {
     const int lang = std::clamp(s.language, 0, 12);
     if (rows::choice(kCommon[lang][11], &s.language, kLanguageNames, int(std::size(kLanguageNames)), kDefaults.language, translated_desc(desc::language, lang)))
         settings_changed(true);
-    const char* theme_names[5] = {};
-    for (int i = 0; i < ui::theme_count() && i < 5; ++i) theme_names[i] = ui::theme_name(i);
-    if (rows::choice(kExtraUiText[lang].style_color, &s.theme, theme_names, ui::theme_count(), kDefaults.theme,
+    const int n_themes = ui::theme_count();
+    std::vector<const char*> theme_names(static_cast<size_t>(n_themes));
+    for (int i = 0; i < n_themes; ++i) theme_names[static_cast<size_t>(i)] = ui::theme_name(i);
+    if (rows::choice(kExtraUiText[lang].style_color, &s.theme, theme_names.data(), n_themes, kDefaults.theme,
                      kExtraUiText[lang].style_color_desc)) {
         ui::set_theme(s.theme);
         settings_changed(true);

@@ -1510,9 +1510,9 @@ void controls(MenuContext& c, const Labels& l) {
     }
     {
         constexpr const char* kMouseCamText[2][4] = {
-            {"Mouse camera (LMB pointer)", "Move the mouse to rotate the camera. Hold Left Mouse Button to control the pointer (Middle-click toggles capture).",
+            {"Mouse control", "Move the mouse to rotate the camera. Hold Left Mouse Button to control the pointer (Middle-click toggles capture).",
              "Mouse sensitivity", "How fast moving the mouse rotates the camera."},
-            {"Telecamera con mouse (LMB puntatore)", "Muovi il mouse per ruotare la telecamera. Tieni premuto il tasto sinistro per controllare il puntatore (clic centrale blocca/sblocca).",
+            {"Mouse control", "Muovi il mouse per ruotare la telecamera. Tieni premuto il tasto sinistro per controllare il puntatore (clic centrale blocca/sblocca).",
              "Sensibilità mouse", "Velocità con cui il movimento del mouse ruota la telecamera."},
         };
         const int ml = (lang == 1) ? 1 : 0;

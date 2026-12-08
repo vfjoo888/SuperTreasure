@@ -142,6 +142,9 @@ bool load_settings(const std::string& path, Settings& s) {
             else if (std::sscanf(l, "hotkey_%d=%d", &index, &binding) == 2 && index >= 0 &&
                      index < int(kHotkeyCount) && binding >= 0 && binding <= 511)
                 s.hotkey_bindings[size_t(index)] = binding;
+            else if (std::sscanf(l, "keyboard_move_%d=%d", &index, &binding) == 2 && index >= 0 &&
+                     index < int(kMoveCount) && binding > 0 && binding <= 511)
+                s.keyboard_move_bindings[size_t(index)] = binding;
         }
     }
     // Before version 2, IDs 8 and 10 were Arabic and Turkish. They are no
@@ -208,6 +211,8 @@ void save_settings(const std::string& path, const Settings& s) {
           << "controller_" << i << '=' << s.controller_bindings[i] << '\n';
     for (size_t i = 0; i < kHotkeyCount; ++i)
         f << "hotkey_" << i << '=' << s.hotkey_bindings[i] << '\n';
+    for (size_t i = 0; i < kMoveCount; ++i)
+        f << "keyboard_move_" << i << '=' << s.keyboard_move_bindings[i] << '\n';
     f << "title_quit_button=" << std::clamp(s.title_quit_button, 0, int(kControlCount) - 1) << '\n';
 }
 

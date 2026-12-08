@@ -655,6 +655,8 @@ ImDrawData* build_frame(uint32_t w, uint32_t h) {
                             g_settings.keyboard_bindings[size_t(g_capture)] = e.raw;
                         else if (g_capture < int(kControlCount + kHotkeyCount))
                             g_settings.hotkey_bindings[size_t(g_capture) - kControlCount] = e.raw;
+                        else if (g_capture < int(kControlCount + kHotkeyCount + kMoveCount))
+                            g_settings.keyboard_move_bindings[size_t(g_capture) - kControlCount - kHotkeyCount] = e.raw;
                         changed = true;
                     }
                     g_capture = -1;

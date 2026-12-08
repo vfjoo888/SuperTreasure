@@ -1598,6 +1598,44 @@ void controls(MenuContext& c, const Labels& l) {
         }
     }
     rows::section(kHeaders[lang][0]);
+    {
+        constexpr const char* kMoveText[13][5] = {
+            {"Move Up", "Move Down", "Move Left", "Move Right",
+             "Press to rebind this movement key (Left Stick, Esc cancels)."},
+            {"Muovi su", "Muovi giù", "Muovi a sinistra", "Muovi a destra",
+             "Premi per cambiare questo tasto di movimento (levetta sinistra, Esc annulla)."},
+            {"Nach oben bewegen", "Nach unten bewegen", "Nach links bewegen", "Nach rechts bewegen",
+             "Drücken zum Neubelegen dieser Bewegungstaste (Linker Stick, Esc bricht ab)."},
+            {"Aller en haut", "Aller en bas", "Aller à gauche", "Aller à droite",
+             "Appuyez pour modifier cette touche de déplacement (Stick gauche, Échap annule)."},
+            {"Mover arriba", "Mover abajo", "Mover izquierda", "Mover derecha",
+             "Pulsa para reasignar esta tecla de movimiento (Stick izquierdo, Esc cancela)."},
+            {"위로 이동", "아래로 이동", "왼쪽으로 이동", "오른쪽으로 이동",
+             "이 이동 키를 다시 지정하려면 누르세요 (왼쪽 스틱, Esc 취소)."},
+            {"上へ移動", "下へ移動", "左へ移動", "右へ移動",
+             "押して移動キーを変更します（左スティック、Escでキャンセル）。"},
+            {"تحرك للأعلى", "تحرك للأسفل", "تحرك لليسار", "تحرك لليمين",
+             "اضغط لإعادة تعيين مفتاح الحركة (العصا اليسرى، Esc للإلغاء)."},
+            {"Движение вверх", "Движение вниз", "Движение влево", "Движение вправо",
+             "Нажмите, чтобы переназначить клавишу движения (Левый стик, Esc — отмена)."},
+            {"Yukarı hareket", "Aşağı hareket", "Sola hareket", "Sağa hareket",
+             "Bu hareket tuşunu değiştirmek için basın (Sol çubuk, Esc iptal eder)."},
+            {"Omhoog bewegen", "Omlaag bewegen", "Naar links bewegen", "Naar rechts bewegen",
+             "Druk om deze bewegingstoets opnieuw toe te wijzen (Linkerstick, Esc annuleert)."},
+            {"向上移动", "向下移动", "向左移动", "向右移动",
+             "点击以重新绑定此移动按键（左摇杆，Esc 取消）。"},
+            {"向上移動", "向下移動", "向左移動", "向右移動",
+             "點擊以重新指定此移動按鍵（左搖桿，Esc 取消）。"},
+        };
+        for (size_t m = 0; m < kMoveCount; ++m) {
+            char id[128];
+            std::snprintf(id, sizeof id, "%s###move%zu", kMoveText[lang][m], m);
+            const bool waiting = c.capture_action == int(kControlCount + kHotkeyCount + m);
+            const char* name = waiting ? t.press_key : c.host.key_name ? c.host.key_name(s.keyboard_move_bindings[m]) : "?";
+            if (rows::action(id, name, kMoveText[lang][4], true, waiting))
+                c.capture_action = int(kControlCount + kHotkeyCount + m);
+        }
+    }
     for (size_t a = 0; a < kControlCount; ++a) {
         char id[128];
         std::snprintf(id, sizeof id, "%s###key%zu", a >= 12 ? kInputDirections[lang][a - 12] : kActions[a], a);
@@ -1692,6 +1730,8 @@ void controls(MenuContext& c, const Labels& l) {
                 if (c.host.default_keyboard_bindings[a]) s.keyboard_bindings[a] = c.host.default_keyboard_bindings[a];
             for (size_t h = 0; h < kHotkeyCount; ++h)
                 if (c.host.default_hotkey_bindings[h]) s.hotkey_bindings[h] = c.host.default_hotkey_bindings[h];
+            for (size_t m = 0; m < kMoveCount; ++m)
+                if (c.host.default_keyboard_move_bindings[m]) s.keyboard_move_bindings[m] = c.host.default_keyboard_move_bindings[m];
             s.title_quit_button = kDefaults.title_quit_button;
             c.capture_action = -1;
             settings_changed(true);

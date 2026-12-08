@@ -305,7 +305,7 @@ def recomplauncher_json(version):
             ("On", "0"), ("Fast", "1"), ("Adaptive", "2"), ("Off", "3"),
         ], "1", help="Fast shows the newest frame at each refresh without tearing."),
         _rl_choice("frame_cap", "Frame rate cap", "frame_cap",
-                   [(f"{fps} FPS", str(fps)) for fps in (30, 60, 90, 120, 144, 240)],
+                   [(f"{fps} FPS", str(fps)) for fps in (30, 60, 72, 80, 90, 120, 144, 240)],
                    "60", help="Higher caps require a display and PC that can sustain them."),
         _rl_choice("upscaler", "Upscaling", "upscaler", [("Bilinear", "0"), ("FSR 1", "1")], "1"),
         _rl_choice("fsr_sharpness", "FSR 1 sharpness", "fsr_sharpness", [

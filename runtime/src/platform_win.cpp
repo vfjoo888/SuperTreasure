@@ -408,6 +408,7 @@ static std::atomic<IXAudio2MasteringVoice*> g_master_voice{nullptr};
 static std::array<std::atomic<int>, kPcControlCount> g_keyboard_bindings{};
 static std::array<std::atomic<int>, kPcControlCount> g_controller_bindings{};
 static std::array<std::atomic<int>, kPcHotkeyCount> g_hotkey_bindings{{{VK_F1}, {VK_F2}, {VK_F11}, {VK_TAB}}};
+static std::array<std::atomic<int>, kPcMoveCount> g_keyboard_move_bindings{{{'W'}, {'S'}, {'A'}, {'D'}}};
 static std::atomic<bool> g_pause_in_background{false};
 static std::atomic<bool> g_ignore_pad_in_background{false};
 static std::atomic<HWND> g_metrics_window{nullptr};
@@ -463,6 +464,7 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     for (size_t i = 0; i < kPcControlCount; ++i)
         o.keyboard_bindings[i] = s.keyboard_bindings[i], o.controller_bindings[i] = s.controller_bindings[i];
     for (size_t i = 0; i < kPcHotkeyCount; ++i) o.hotkey_bindings[i] = s.hotkey_bindings[i];
+    for (size_t i = 0; i < kPcMoveCount; ++i) o.keyboard_move_bindings[i] = s.keyboard_move_bindings[i];
     o.title_quit_button = s.title_quit_button;
     return o;
 }
@@ -502,6 +504,9 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     for (size_t i = 0; i < kPcControlCount; ++i)
         s.keyboard_bindings[i] = o.keyboard_bindings[i], s.controller_bindings[i] = o.controller_bindings[i];
     for (size_t i = 0; i < kPcHotkeyCount; ++i) s.hotkey_bindings[i] = o.hotkey_bindings[i];
+    for (size_t i = 0; i < kPcMoveCount; ++i)
+        s.keyboard_move_bindings[i] =
+            o.keyboard_move_bindings[i] > 0 ? o.keyboard_move_bindings[i] : PcMenuState{}.keyboard_move_bindings[i];
     s.title_quit_button = o.title_quit_button;
     return s;
 }
@@ -615,6 +620,9 @@ static void apply_input_bindings(const PcMenuState& state) {
     for (size_t i = 0; i < kPcHotkeyCount; ++i)
         if (state.hotkey_bindings[i] > 0)
             g_hotkey_bindings[i].store(std::clamp(state.hotkey_bindings[i], 0, 255), std::memory_order_relaxed);
+    for (size_t i = 0; i < kPcMoveCount; ++i)
+        if (state.keyboard_move_bindings[i] > 0)
+            g_keyboard_move_bindings[i].store(std::clamp(state.keyboard_move_bindings[i], 0, 255), std::memory_order_relaxed);
 }
 
 static void write_pc_settings_file(const std::filesystem::path& path, const PcMenuState& s) {
@@ -687,6 +695,8 @@ static void write_pc_settings_file(const std::filesystem::path& path, const PcMe
              << "controller_" << i << '=' << s.controller_bindings[i] << '\n';
     for (size_t i = 0; i < kPcHotkeyCount; ++i)
         file << "hotkey_" << i << '=' << s.hotkey_bindings[i] << '\n';
+    for (size_t i = 0; i < kPcMoveCount; ++i)
+        file << "keyboard_move_" << i << '=' << s.keyboard_move_bindings[i] << '\n';
     file << "title_quit_button=" << std::clamp(s.title_quit_button, 0, int(kPcControlCount) - 1) << '\n';
 }
 
@@ -842,6 +852,9 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
             else if (std::sscanf(line.c_str(), "hotkey_%d=%d", &index, &binding) == 2 &&
                      index >= 0 && index < int(kPcHotkeyCount) && binding >= 0 && binding <= 255)
                 state.hotkey_bindings[size_t(index)] = binding;
+            else if (std::sscanf(line.c_str(), "keyboard_move_%d=%d", &index, &binding) == 2 &&
+                     index >= 0 && index < int(kPcMoveCount) && binding > 0 && binding <= 255)
+                state.keyboard_move_bindings[size_t(index)] = binding;
         }
     }
     if (game_language_version < 2 && (state.game_language == 8 || state.game_language == 10))
@@ -1721,6 +1734,7 @@ static void window_thread(std::atomic<bool>* ready) {
         host.key_name = overlay_key_name;
         host.default_keyboard_bindings = PcMenuState{}.keyboard_bindings;
         host.default_hotkey_bindings = PcMenuState{}.hotkey_bindings;
+        host.default_keyboard_move_bindings = PcMenuState{}.keyboard_move_bindings;
         overlay::init(host, to_overlay(g_pc_settings));
     }
     metrics_init(g_window);
@@ -2129,6 +2143,50 @@ static void update_joycons_locked(const std::array<RawPad, kMaxDevices>& raw, ui
     }
 }
 
+static void apply_controller_input(size_t slot, const ControllerInput& in, PadState& out) {
+    if (slot == 0) {
+        for (size_t k = 0; k < kPcControlCount; ++k) {
+            if (pc_menu_open() && in.down[k] && !g_previous_controller_state[k]) pc_menu_capture_controller_button(int(k));
+            g_previous_controller_state[k] = in.down[k];
+        }
+    }
+    for (size_t action = 0; action < kPcControlCount; ++action) {
+        const int bind = g_device_bindings[slot][action].load();
+        if (bind >= 0 && bind < int(kPcControlCount) && in.down[bind]) out.buttons |= kPadActionBits[action];
+    }
+    out.lx = in.lx, out.ly = in.ly;
+    out.rx = in.rx, out.ry = in.ry;
+}
+
+static std::array<int, 4> g_xinput_slot_user{{-1, -1, -1, -1}};  // under g_gamepad_lock
+
+static bool read_xinput_controller(DWORD user, size_t slot, ControllerInput& c) {
+    XINPUT_STATE xs{};
+    if (XInputGetState(user, &xs) != ERROR_SUCCESS) return false;
+    const WORD w = xs.Gamepad.wButtons;
+    c.down[PcSouth] = (w & XINPUT_GAMEPAD_A) != 0;
+    c.down[PcEast] = (w & XINPUT_GAMEPAD_B) != 0;
+    c.down[PcWest] = (w & XINPUT_GAMEPAD_X) != 0;
+    c.down[PcNorth] = (w & XINPUT_GAMEPAD_Y) != 0;
+    c.down[PcShoulderL] = (w & XINPUT_GAMEPAD_LEFT_SHOULDER) != 0;
+    c.down[PcShoulderR] = (w & XINPUT_GAMEPAD_RIGHT_SHOULDER) != 0;
+    c.down[PcTriggerL] = xs.Gamepad.bLeftTrigger > 95;
+    c.down[PcTriggerR] = xs.Gamepad.bRightTrigger > 95;
+    c.down[PcStart] = (w & XINPUT_GAMEPAD_START) != 0;
+    c.down[PcBack] = (w & XINPUT_GAMEPAD_BACK) != 0;
+    c.down[PcStickL] = (w & XINPUT_GAMEPAD_LEFT_THUMB) != 0;
+    c.down[PcStickR] = (w & XINPUT_GAMEPAD_RIGHT_THUMB) != 0;
+    c.down[PcLeft] = (w & XINPUT_GAMEPAD_DPAD_LEFT) != 0;
+    c.down[PcUp] = (w & XINPUT_GAMEPAD_DPAD_UP) != 0;
+    c.down[PcRight] = (w & XINPUT_GAMEPAD_DPAD_RIGHT) != 0;
+    c.down[PcDown] = (w & XINPUT_GAMEPAD_DPAD_DOWN) != 0;
+    c.lx = stick_value(xs.Gamepad.sThumbLX, slot, false);
+    c.ly = stick_value(xs.Gamepad.sThumbLY, slot, false);
+    c.rx = stick_value(xs.Gamepad.sThumbRX, slot, true);
+    c.ry = stick_value(xs.Gamepad.sThumbRY, slot, true);
+    return true;
+}
+
 static PlayerInputs sample_players_uncached() {
     PlayerInputs result;
     std::array<PadState, 4> physical{};
@@ -2141,9 +2199,19 @@ static PlayerInputs sample_players_uncached() {
         for (size_t slot = 0; slot < 4; ++slot) {
             const uint64_t req = g_pending_rumble[slot].exchange(0, std::memory_order_acq_rel);
             if (!(req >> 32)) continue;
-            for (int dev : g_slot_members[slot].device)
-                if (dev >= 0 && g_gamepads[size_t(dev)] && !dualsense::owns(SDL_GetGamepadID(g_gamepads[size_t(dev)])))
-                    SDL_RumbleGamepad(g_gamepads[size_t(dev)], Uint16((req >> 16) & 0xFFFFu), Uint16(req & 0xFFFFu), 250);
+            const uint16_t low_u16 = Uint16((req >> 16) & 0xFFFFu);
+            const uint16_t high_u16 = Uint16(req & 0xFFFFu);
+            bool sent_sdl = false;
+            for (int dev : g_slot_members[slot].device) {
+                if (dev >= 0 && g_gamepads[size_t(dev)] && !dualsense::owns(SDL_GetGamepadID(g_gamepads[size_t(dev)]))) {
+                    SDL_RumbleGamepad(g_gamepads[size_t(dev)], low_u16, high_u16, 250);
+                    sent_sdl = true;
+                }
+            }
+            if (!sent_sdl && g_xinput_slot_user[slot] >= 0) {
+                XINPUT_VIBRATION vib{low_u16, high_u16};
+                XInputSetState(DWORD(g_xinput_slot_user[slot]), &vib);
+            }
         }
         std::array<RawPad, kMaxDevices> raw{};
         const bool ignore_pad = g_ignore_pad_in_background.load(std::memory_order_relaxed) &&
@@ -2197,20 +2265,35 @@ static PlayerInputs sample_players_uncached() {
                 }
             }
             present[slot] = true;
-            if (slot == 0) {
-                for (size_t k = 0; k < kPcControlCount; ++k) {
-                    if (pc_menu_open() && in.down[k] && !g_previous_controller_state[k]) pc_menu_capture_controller_button(int(k));
-                    g_previous_controller_state[k] = in.down[k];
-                }
-            }
-            for (size_t action = 0; action < kPcControlCount; ++action) {
-                const int bind = g_device_bindings[slot][action].load();
-                if (bind >= 0 && bind < int(kPcControlCount) && in.down[bind]) physical[slot].buttons |= kPadActionBits[action];
-            }
-            physical[slot].lx = in.lx, physical[slot].ly = in.ly;
-            physical[slot].rx = in.rx, physical[slot].ry = in.ry;
+            g_xinput_slot_user[slot] = -1;
+            apply_controller_input(slot, in, physical[slot]);
             ++slot;
         }
+        // Fallback: if SDL did not enumerate any gamepad (e.g. virtual XInput devices like Sunshine/Moonlight
+        // ViGEmBus when SDL backend misses hotplug), poll XInput slots 0..3 directly.
+        static std::array<bool, 4> xinput_logged{};
+        if (slot == 0) {
+            for (DWORD u = 0; u < 4 && slot < 4; ++u) {
+                ControllerInput in;
+                if (!read_xinput_controller(u, slot, in)) {
+                    xinput_logged[u] = false;
+                    continue;
+                }
+                if (!xinput_logged[u]) {
+                    xinput_logged[u] = true;
+                    log("hid: XInput fallback slot %zu connected (XInput user %lu)", slot, (unsigned long)u);
+                }
+                present[slot] = true;
+                g_xinput_slot_user[slot] = int(u);
+                result.names[slot] = "XInput Controller #" + std::to_string(u + 1);
+                result.styles[slot] = 2;
+                apply_controller_input(slot, in, physical[slot]);
+                ++slot;
+            }
+        } else {
+            xinput_logged.fill(false);
+        }
+        for (size_t s = slot; s < 4; ++s) g_xinput_slot_user[s] = -1;
         g_slot_members = members;
     }
     PadState keyboard{};
@@ -2226,10 +2309,19 @@ static PlayerInputs sample_players_uncached() {
             else if (action == PcDpadUp) keyboard.ly = kStickMax;
             else if (action == PcDpadDown) keyboard.ly = -kStickMax;
         }
-        if (key_focused('A')) keyboard.lx = -kStickMax;
-        if (key_focused('D')) keyboard.lx = kStickMax;
-        if (key_focused('W')) keyboard.ly = kStickMax;
-        if (key_focused('S')) keyboard.ly = -kStickMax;
+        const int move_up = g_keyboard_move_bindings[0].load(std::memory_order_relaxed);
+        const int move_down = g_keyboard_move_bindings[1].load(std::memory_order_relaxed);
+        const int move_left = g_keyboard_move_bindings[2].load(std::memory_order_relaxed);
+        const int move_right = g_keyboard_move_bindings[3].load(std::memory_order_relaxed);
+        auto is_bound = [&](int vk) {
+            for (const auto& b : g_keyboard_bindings)
+                if (b.load() == vk) return true;
+            return false;
+        };
+        if (move_left > 0 && !is_bound(move_left) && key_focused(move_left)) keyboard.lx = -kStickMax;
+        if (move_right > 0 && !is_bound(move_right) && key_focused(move_right)) keyboard.lx = kStickMax;
+        if (move_up > 0 && !is_bound(move_up) && key_focused(move_up)) keyboard.ly = kStickMax;
+        if (move_down > 0 && !is_bound(move_down) && key_focused(move_down)) keyboard.ly = -kStickMax;
     }
     std::array<int, 4> assignment{};
     bool manual = false;
@@ -2342,6 +2434,11 @@ static void ensure_input_poller() {
             set_thread_name("win-input");
             CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+            // Prefer XInput + HIDAPI directly on Windows: WGI and RawInput on a non-video background thread
+            // can miss or fail to read virtual Xbox 360 controllers such as Sunshine/Moonlight (ViGEmBus).
+            SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "0");
+            SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
+            SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "1");
             // Joy-Cons one by one and upright: the Joy-Con manager pairs them or turns them sideways (above)
             SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS, "0");
             SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, "1");

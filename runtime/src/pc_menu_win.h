@@ -9,6 +9,7 @@ namespace nx::plat {
 
 constexpr size_t kPcControlCount = 16;
 constexpr size_t kPcHotkeyCount = 4;
+constexpr size_t kPcMoveCount = 4;
 
 enum PcControl : size_t {
     PcA, PcB, PcX, PcY, PcL, PcR, PcZL, PcZR, PcPlus, PcMinus, PcLStick, PcRStick,
@@ -100,6 +101,7 @@ struct PcMenuState {
     std::array<int, kPcControlCount> controller_bindings{};
     uint32_t controller_custom_mask = 0;
     std::array<int, kPcHotkeyCount> hotkey_bindings = {VK_F1, VK_F2, VK_F11, VK_TAB};
+    std::array<int, kPcMoveCount> keyboard_move_bindings = {'W', 'S', 'A', 'D'};
     int title_quit_button = PcMinus;
 };
 

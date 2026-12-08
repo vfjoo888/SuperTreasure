@@ -320,7 +320,10 @@ int frame_cap_setting() {
         const char* e = std::getenv("NX_FPS_CAP");
         if (!e) return 0;
         const int cap = std::atoi(e);
-        return cap == 30 || cap == 60 || cap == 90 || cap == 120 || cap == 144 || cap == 240 ? cap : 60;
+        return cap == 30 || cap == 60 || cap == 72 || cap == 80 || cap == 90 || cap == 120 || cap == 144 ||
+                       cap == 240
+                   ? cap
+                   : 60;
     }();
     // NX_FPS_CAP_UNTIL=<frame> (tests): 30 until that frame, then the setting, as a player switching back in the menu.
     static const uint64_t until = [] {

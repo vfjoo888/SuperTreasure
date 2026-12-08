@@ -62,6 +62,7 @@ constexpr uint64_t kActionBits[overlay::kControlCount] = {
 
 std::atomic<bool> g_fast_forward{false};  // fast-forward hotkey held (sampled on the main thread)
 std::array<std::atomic<int>, overlay::kHotkeyCount> g_hotkey_bindings{{{SDL_SCANCODE_F1}, {SDL_SCANCODE_F2}, {SDL_SCANCODE_F11}, {SDL_SCANCODE_TAB}}};
+std::array<std::atomic<int>, overlay::kMoveCount> g_keyboard_move_bindings{{{SDL_SCANCODE_W}, {SDL_SCANCODE_S}, {SDL_SCANCODE_A}, {SDL_SCANCODE_D}}};
 // The open gamepad: sampled on the main thread, rumbled from the game's (both under g_gamepad_lock).
 std::mutex g_gamepad_lock;
 std::array<SDL_Gamepad*, 4> g_gamepads{};
@@ -136,6 +137,8 @@ void apply_settings(const overlay::Settings& s, bool persist) {
     g_controller_preset = std::clamp(s.controller_preset, 0, 1);
     for (size_t h = 0; h < overlay::kHotkeyCount; ++h)
         if (s.hotkey_bindings[h] > 0) g_hotkey_bindings[h] = s.hotkey_bindings[h];
+    for (size_t m = 0; m < overlay::kMoveCount; ++m)
+        if (s.keyboard_move_bindings[m] > 0) g_keyboard_move_bindings[m] = s.keyboard_move_bindings[m];
     if (s.monitor != before.monitor || s.fullscreen != before.fullscreen || s.width != before.width ||
         s.height != before.height || s.always_on_top != before.always_on_top)
         post_to_main([s] {
@@ -444,6 +447,8 @@ void load_player_settings() {
     for (size_t a = 0; a < overlay::kControlCount; ++a) host.default_keyboard_bindings[a] = keys[a];
     const int hotkeys[overlay::kHotkeyCount] = {SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F11, SDL_SCANCODE_TAB};
     for (size_t h = 0; h < overlay::kHotkeyCount; ++h) host.default_hotkey_bindings[h] = hotkeys[h];
+    const int moves[overlay::kMoveCount] = {SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D};
+    for (size_t m = 0; m < overlay::kMoveCount; ++m) host.default_keyboard_move_bindings[m] = moves[m];
     // Wayland has no "always on top" for clients; X11 does.
     const char* driver = SDL_GetCurrentVideoDriver();
     host.can_always_on_top = !driver || std::strcmp(driver, "wayland") != 0;
@@ -667,10 +672,14 @@ void sample_input() {
                 if (b.load() == sc) return true;
             return false;
         };
-        if ((!is_bound(SDL_SCANCODE_A) && k[SDL_SCANCODE_A]) || k[SDL_SCANCODE_LEFT]) p.lx = -kStickMax;
-        if ((!is_bound(SDL_SCANCODE_D) && k[SDL_SCANCODE_D]) || k[SDL_SCANCODE_RIGHT]) p.lx = kStickMax;
-        if ((!is_bound(SDL_SCANCODE_W) && k[SDL_SCANCODE_W]) || k[SDL_SCANCODE_UP]) p.ly = kStickMax;
-        if ((!is_bound(SDL_SCANCODE_S) && k[SDL_SCANCODE_S]) || k[SDL_SCANCODE_DOWN]) p.ly = -kStickMax;
+        const int move_up = g_keyboard_move_bindings[0].load(std::memory_order_relaxed);
+        const int move_down = g_keyboard_move_bindings[1].load(std::memory_order_relaxed);
+        const int move_left = g_keyboard_move_bindings[2].load(std::memory_order_relaxed);
+        const int move_right = g_keyboard_move_bindings[3].load(std::memory_order_relaxed);
+        if ((!is_bound(move_left) && held(move_left)) || k[SDL_SCANCODE_LEFT]) p.lx = -kStickMax;
+        if ((!is_bound(move_right) && held(move_right)) || k[SDL_SCANCODE_RIGHT]) p.lx = kStickMax;
+        if ((!is_bound(move_up) && held(move_up)) || k[SDL_SCANCODE_UP]) p.ly = kStickMax;
+        if ((!is_bound(move_down) && held(move_down)) || k[SDL_SCANCODE_DOWN]) p.ly = -kStickMax;
         for (size_t a = 0; a < overlay::kControlCount; ++a)
             if (held(g_key_binding[a].load())) p.buttons |= kActionBits[a];
         if (k[SDL_SCANCODE_RSHIFT] && g_key_binding[overlay::CtlB].load() == SDL_SCANCODE_LSHIFT) p.buttons |= kB;

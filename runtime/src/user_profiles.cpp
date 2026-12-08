@@ -288,6 +288,18 @@ std::vector<EmulatorSave> detect_emulator_saves() {
         }
     }
 
+    auto ryu_matches_toad = [](const fs::path& slot_parent) {
+        constexpr uint64_t kToadProgramId = 0x01009BF0072D4000ull;
+        for (const char* name : {"ExtraData0", "ExtraData1"}) {
+            std::ifstream ef(slot_parent / name, std::ios::binary);
+            uint64_t tid = 0;
+            if (ef.read(reinterpret_cast<char*>(&tid), sizeof tid)) {
+                return tid == kToadProgramId;
+            }
+        }
+        return false;
+    };
+
     for (const auto& save_root : ryu_roots) {
         ec.clear();
         if (!fs::is_directory(save_root, ec) || ec) continue;
@@ -295,6 +307,7 @@ std::vector<EmulatorSave> detect_emulator_saves() {
             if (ec) break;
             std::error_code sec;
             if (!slot_parent.is_directory(sec) || sec) continue;
+            if (!ryu_matches_toad(slot_parent.path())) continue;
             const fs::path slot0 = slot_parent.path() / "0";
             const fs::path slot1 = slot_parent.path() / "1";
             const fs::path candidate = is_toad_save(slot0) ? slot0 : (is_toad_save(slot1) ? slot1 : fs::path{});

@@ -43,6 +43,28 @@
 
 ---
 
+## Performance & Testing
+
+Tested with the following hardware and maximum visual settings:
+
+| Component / Setting | Value |
+| --- | --- |
+| **OS** | Windows 11 |
+| **GPU** | NVIDIA GeForce RTX 5060 Ti 16 GB |
+| **CPU** | AMD Ryzen 5 9600X |
+| **Resolution** | 4K |
+| **Anisotropic Filtering** | 16x |
+| **Shadow Scale** | 4x |
+| **Anti-Aliasing** | SMAA |
+| **Upscaling / Render Scale** | FSR 200% |
+
+**Results:**
+- **Average FPS:** 240 FPS
+- **1% Lows:** 210 FPS
+- **Stutter:** 0 stutter
+
+---
+
 ## Quick Start (Launcher)
 
 1. Launch `SuperTreasure-launcher.exe` to open the built-in launcher.

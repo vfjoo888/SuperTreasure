@@ -370,14 +370,17 @@ inline bool patch_bffnt_buttons(uint8_t* b, size_t len, int style, const std::ar
     const uint16_t n_ent = rd16_le(b + cmap + 24);
     if (!cols || !rows || cmap + 28 + size_t(n_ent) * 8u > len) return false;
 
-    // 0..3: A,B,X,Y; 4..7: L,R,ZL,ZR; 8: +, 9: -
-    size_t idx_e[10]{};
-    bool found[10]{};
-    uint16_t orig_gid[10]{};
+    struct Group {
+        size_t idx_e[10]{};
+        bool found[10]{};
+        uint16_t orig_gid[10]{};
+    };
+    Group g_main{}, g_alt{};  // g_main: 0xE0E0..0xE0F0 (or 0x30..0x3B); g_alt: 0xE0A0..0xE0B4
     for (uint16_t k = 0; k < n_ent; ++k) {
         const size_t eoff = cmap + 28 + size_t(k) * 8u;
         const uint32_t code = rd32_le(b + eoff);
         int slot = -1;
+        bool is_alt = false;
         if (ascii_nx_icon_codes) {
             if (code >= 0x30u && code <= 0x33u) slot = int(code - 0x30u);
             else if (code >= 0x38u && code <= 0x3Bu) slot = int(code - 0x38u) + 4;
@@ -385,14 +388,27 @@ inline bool patch_bffnt_buttons(uint8_t* b, size_t len, int style, const std::ar
             if (code >= 0xE0E0u && code <= 0xE0E7u) slot = int(code - 0xE0E0u);
             else if (code == 0xE0EFu) slot = 8;
             else if (code == 0xE0ECu || code == 0xE0F0u) slot = 9;
+            else {
+                is_alt = true;
+                if (code >= 0xE0A0u && code <= 0xE0A2u) slot = int(code - 0xE0A0u);
+                else if (code == 0xE0A9u) slot = 5;
+                else if (code == 0xE0A7u) slot = 7;
+                else if (code == 0xE0B3u) slot = 8;
+                else if (code == 0xE0B4u) slot = 9;
+            }
         }
         if (slot >= 0) {
-            idx_e[slot] = eoff;
-            orig_gid[slot] = rd16_le(b + eoff + 4);
-            found[slot] = true;
+            Group& g = is_alt ? g_alt : g_main;
+            g.idx_e[slot] = eoff;
+            g.orig_gid[slot] = rd16_le(b + eoff + 4);
+            g.found[slot] = true;
         }
     }
-    if (!found[0] && !found[1] && !found[2] && !found[3]) return false;
+    auto has_any = [](const Group& g) {
+        for (bool f : g.found) if (f) return true;
+        return false;
+    };
+    if (!has_any(g_main) && !has_any(g_alt)) return false;
 
     if (style == 2 || style == 3) {
         size_t bntx = 0, brti = 0, brtd = 0;
@@ -421,39 +437,47 @@ inline bool patch_bffnt_buttons(uint8_t* b, size_t len, int style, const std::ar
                     uint8_t* sheet = b + brtd + 16u + size_t(sh) * sheet_bytes;
                     draw_sdf_glyph_bc4(sheet, w, blk_log2, col * stride_x, cell_y, stride_x, stride_y, gk);
                 };
-                if (style == 3) {
-                    if (found[0]) draw_at(orig_gid[0], GlyphPsCross);
-                    if (found[1]) draw_at(orig_gid[1], GlyphPsCircle);
-                    if (found[2]) draw_at(orig_gid[2], GlyphPsSquare);
-                    if (found[3]) draw_at(orig_gid[3], GlyphPsTriangle);
-                }
-                if (found[4]) draw_at(orig_gid[4], style == 2 ? GlyphPillLB : GlyphPillL1);
-                if (found[5]) draw_at(orig_gid[5], style == 2 ? GlyphPillRB : GlyphPillR1);
-                if (found[6]) draw_at(orig_gid[6], style == 2 ? GlyphPillLT : GlyphPillL2);
-                if (found[7]) draw_at(orig_gid[7], style == 2 ? GlyphPillRT : GlyphPillR2);
-                if (found[8]) draw_at(orig_gid[8], GlyphCircleMenu);
-                if (found[9]) draw_at(orig_gid[9], style == 2 ? GlyphCircleView : GlyphCircleTouchpad);
+                auto draw_group = [&](const Group& g) {
+                    if (style == 3) {
+                        if (g.found[0]) draw_at(g.orig_gid[0], GlyphPsCross);
+                        if (g.found[1]) draw_at(g.orig_gid[1], GlyphPsCircle);
+                        if (g.found[2]) draw_at(g.orig_gid[2], GlyphPsSquare);
+                        if (g.found[3]) draw_at(g.orig_gid[3], GlyphPsTriangle);
+                    }
+                    if (g.found[4]) draw_at(g.orig_gid[4], style == 2 ? GlyphPillLB : GlyphPillL1);
+                    if (g.found[5]) draw_at(g.orig_gid[5], style == 2 ? GlyphPillRB : GlyphPillR1);
+                    if (g.found[6]) draw_at(g.orig_gid[6], style == 2 ? GlyphPillLT : GlyphPillL2);
+                    if (g.found[7]) draw_at(g.orig_gid[7], style == 2 ? GlyphPillRT : GlyphPillR2);
+                    if (g.found[8]) draw_at(g.orig_gid[8], GlyphCircleMenu);
+                    if (g.found[9]) draw_at(g.orig_gid[9], style == 2 ? GlyphCircleView : GlyphCircleTouchpad);
+                };
+                draw_group(g_main);
+                draw_group(g_alt);
             }
         }
     }
 
-    uint16_t phys_gid[4]{};
-    if (style == 1) {
-        phys_gid[0] = orig_gid[1];
-        phys_gid[1] = orig_gid[0];
-        phys_gid[2] = orig_gid[3];
-        phys_gid[3] = orig_gid[2];
-    } else {
-        phys_gid[0] = orig_gid[0];
-        phys_gid[1] = orig_gid[1];
-        phys_gid[2] = orig_gid[2];
-        phys_gid[3] = orig_gid[3];
-    }
-    for (int a = 0; a < 4; ++a) {
-        if (!found[a]) continue;
-        const int phys = std::clamp(action_to_physical[size_t(a)], 0, 3);
-        if (found[phys]) wr16_le(b + idx_e[a] + 4, phys_gid[phys]);
-    }
+    auto remap_cmap = [&](const Group& g) {
+        uint16_t phys_gid[4]{};
+        if (style == 1) {
+            phys_gid[0] = g.orig_gid[1];
+            phys_gid[1] = g.orig_gid[0];
+            phys_gid[2] = g.orig_gid[3];
+            phys_gid[3] = g.orig_gid[2];
+        } else {
+            phys_gid[0] = g.orig_gid[0];
+            phys_gid[1] = g.orig_gid[1];
+            phys_gid[2] = g.orig_gid[2];
+            phys_gid[3] = g.orig_gid[3];
+        }
+        for (int a = 0; a < 4; ++a) {
+            if (!g.found[a]) continue;
+            const int phys = std::clamp(action_to_physical[size_t(a)], 0, 3);
+            if (g.found[phys]) wr16_le(b + g.idx_e[a] + 4, phys_gid[phys]);
+        }
+    };
+    remap_cmap(g_main);
+    remap_cmap(g_alt);
     return true;
 }
 

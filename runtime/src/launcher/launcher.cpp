@@ -1862,6 +1862,7 @@ void profile_dialog(bool open) {
     import_to = std::clamp(import_to, 0, int(db.users.size()) - 1);
     if (open_import_modal) {
         open_import_modal = false;
+        import_to = int(db.selected);
         ImGui::OpenPopup("##import_save_modal");
     }
     ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f}, ImGuiCond_Appearing, {0.5f, 0.5f});

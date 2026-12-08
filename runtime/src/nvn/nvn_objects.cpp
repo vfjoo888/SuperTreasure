@@ -640,7 +640,8 @@ void TextureFinalize(CPU& c) {
     uint64_t orig_guest = c.x[0];
     uint64_t guest = resolve_texture_key(orig_guest);
     if (guest != orig_guest) st<uint64_t>(orig_guest, 0);
-    if (std::getenv("NX_TRACE_SHADOW_MAP_LIFETIME"))
+    static const bool trace_shadow_life = std::getenv("NX_TRACE_SHADOW_MAP_LIFETIME") != nullptr;
+    if (trace_shadow_life)
         if (auto* t = get<Texture>(guest); t && t->format == 0x32 && t->width == t->height && t->width >= 1360) {
             auto life = shadow_map_lives.find(guest);
             if (life != shadow_map_lives.end()) {

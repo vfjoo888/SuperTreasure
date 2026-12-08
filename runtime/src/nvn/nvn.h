@@ -370,8 +370,18 @@ struct Cmd {
 };
 
 struct CmdList {
+    struct BlobSpan {
+        uint32_t offset, size;
+    };
     std::vector<Cmd> cmds;
-    std::vector<std::vector<uint8_t>> blobs;
+    std::vector<uint8_t> blob_data;
+    std::vector<BlobSpan> blob_spans;
+    const uint8_t* blob_ptr(uint32_t idx) const {
+        return idx < blob_spans.size() ? blob_data.data() + blob_spans[idx].offset : nullptr;
+    }
+    uint32_t blob_size(uint32_t idx) const {
+        return idx < blob_spans.size() ? blob_spans[idx].size : 0;
+    }
     uint64_t handle = 0;     // its NVNcommandHandle
     uint64_t epoch = 0;      // the texture epoch when its recording ended (nvn_incarnation.cpp): what its draws name
     uint32_t skinned = 0;    // NX_TRACE_SKINLISTS: binds of skinned programs (a vertex input at location 6) in it

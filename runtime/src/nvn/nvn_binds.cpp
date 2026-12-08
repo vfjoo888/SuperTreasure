@@ -24,18 +24,20 @@ namespace {
 
 void bind_ranges(CPU& c, Cmd::Op op) {
     int32_t stage = int32_t(c.x[1]), first = int32_t(c.x[2]), count = int32_t(c.x[3]);
+    static const char* terrain_trigger = std::getenv("NX_TERRAIN_BIND_TRACE");
     for (int32_t k = 0; k < count && c.x[4]; k++) {
         Cmd cmd{op};
         cmd.i[0] = stage, cmd.i[1] = first + k;
         cmd.a[0] = ld<uint64_t>(c.x[4] + 16ull * k), cmd.a[1] = ld<uint64_t>(c.x[4] + 16ull * k + 8);
-        static int terrain_logs = 0;
-        const char* terrain_trigger = std::getenv("NX_TERRAIN_BIND_TRACE");
-        FILE* terrain_file = terrain_trigger && terrain_logs < 8 && op == Cmd::BindUniformBuffer && stage == 0 && first + k == 4 && cmd.a[1] == 57408 ? std::fopen(terrain_trigger, "rb") : nullptr;
-        if (terrain_file) {
-            std::fclose(terrain_file);
-            ++terrain_logs;
-            log("terrain bind plural: address=%llx size=%llu lr=%s", (unsigned long long)cmd.a[0], (unsigned long long)cmd.a[1], describe(c.x[30]).c_str());
-            backtrace(c);
+        if (terrain_trigger) {
+            static int terrain_logs = 0;
+            FILE* terrain_file = terrain_logs < 8 && op == Cmd::BindUniformBuffer && stage == 0 && first + k == 4 && cmd.a[1] == 57408 ? std::fopen(terrain_trigger, "rb") : nullptr;
+            if (terrain_file) {
+                std::fclose(terrain_file);
+                ++terrain_logs;
+                log("terrain bind plural: address=%llx size=%llu lr=%s", (unsigned long long)cmd.a[0], (unsigned long long)cmd.a[1], describe(c.x[30]).c_str());
+                backtrace(c);
+            }
         }
         record(c.x[0], cmd);
     }

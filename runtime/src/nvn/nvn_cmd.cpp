@@ -38,6 +38,8 @@ struct CommandBuffer : Object {
     uint64_t command_memory = 0;                  // the memory added last: its GPU address (see AddCommandMemory)
     uint64_t command_pool = 0;                    // its NVNmemoryPool*
     size_t last_cmd_cap = 256;                    // pre-reserve capacity across recordings
+    size_t last_blob_spans = 64;
+    size_t last_blob_bytes = 2048;
 };
 
 constexpr uint64_t kCommandBytes = 16, kControlBytes = 4;  // per recorded command
@@ -149,6 +151,8 @@ void CommandBufferBeginRecording(CPU& c) {
         std::lock_guard lk(cb->lock);
         cb->recording = std::make_shared<CmdList>();
         cb->recording->cmds.reserve(cb->last_cmd_cap);
+        cb->recording->blob_spans.reserve(cb->last_blob_spans);
+        cb->recording->blob_data.reserve(cb->last_blob_bytes);
     }
 }
 
@@ -204,7 +208,13 @@ void CommandBufferEndRecording(CPU& c) {  // NVNcommandHandle
         std::lock_guard lk(cb->lock);
         const size_t cmds_n = cb->recording->cmds.size();
         if (cmds_n > cb->last_cmd_cap) cb->last_cmd_cap = std::min<size_t>(cmds_n, 16384);
+        const size_t spans_n = cb->recording->blob_spans.size();
+        if (spans_n > cb->last_blob_spans) cb->last_blob_spans = std::min<size_t>(spans_n, 16384);
+        const size_t bytes_n = cb->recording->blob_data.size();
+        if (bytes_n > cb->last_blob_bytes) cb->last_blob_bytes = std::min<size_t>(bytes_n, 512 * 1024);
         list->cmds.reserve(cb->last_cmd_cap);
+        list->blob_spans.reserve(cb->last_blob_spans);
+        list->blob_data.reserve(cb->last_blob_bytes);
         size_t n = cmds_n + 1;  // + the end of the list, so even an empty one used something
         start = cb->command_memory + cb->command_base;
         pool = cb->command_pool;
@@ -409,9 +419,16 @@ void record(uint64_t guest, Cmd cmd, const void* blob, size_t size) {
     }
     std::lock_guard lk(cb->lock);
     if (blob) {
-        cmd.blob = uint32_t(cb->recording->blobs.size());
-        auto* p = static_cast<const uint8_t*>(blob);
-        cb->recording->blobs.emplace_back(p, p + size);
+        auto& spans = cb->recording->blob_spans;
+        auto& data = cb->recording->blob_data;
+        cmd.blob = uint32_t(spans.size());
+        const uint32_t off = uint32_t(data.size());
+        const uint32_t sz = uint32_t(size);
+        spans.push_back({off, sz});
+        if (sz) {
+            auto* p = static_cast<const uint8_t*>(blob);
+            data.insert(data.end(), p, p + sz);
+        }
     }
     cb->recording->cmds.push_back(cmd);
 }

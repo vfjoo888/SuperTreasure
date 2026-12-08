@@ -14,7 +14,7 @@ using namespace replay;
 void draw_command(VkCommandBuffer cb, const Cmd& c, const CmdList& list, const Targets& targets) {
     State& s = g_state;
     auto blob = [&](size_t size) -> const uint8_t* {
-        return c.blob < list.blobs.size() && list.blobs[c.blob].size() >= size ? list.blobs[c.blob].data() : nullptr;
+        return list.blob_size(c.blob) >= size ? list.blob_ptr(c.blob) : nullptr;
     };
     switch (c.op) {
         case Cmd::SetViewport:
@@ -102,20 +102,23 @@ void draw_command(VkCommandBuffer cb, const Cmd& c, const CmdList& list, const T
             static const char* uub = std::getenv("NX_TRACE_UUB");
             static const uint64_t uub_from = uub ? std::strtoull(uub, nullptr, 10) : 0;
             static int uub_n = 0;
-            if (uub && g_stats.done >= uub_from && uub_n++ < 1500 && c.blob < list.blobs.size()) {
-                const auto& b = list.blobs[c.blob];
+            if (uub && g_stats.done >= uub_from && uub_n++ < 1500 && c.blob < list.blob_spans.size()) {
+                const uint8_t* bp = list.blob_ptr(c.blob);
+                const uint32_t bsz = list.blob_size(c.blob);
                 float f[8] = {};
-                std::memcpy(f, b.data(), std::min<size_t>(b.size(), sizeof f));
-                log("uub before draw %llu: buffer %llx size %llu offset %llu data %zu bytes: %g %g %g %g | %g %g %g %g",
+                if (bp && bsz) std::memcpy(f, bp, std::min<size_t>(bsz, sizeof f));
+                log("uub before draw %llu: buffer %llx size %llu offset %llu data %u bytes: %g %g %g %g | %g %g %g %g",
                     (unsigned long long)g_stats.done, (unsigned long long)c.a[0], (unsigned long long)c.a[1],
-                    (unsigned long long)off, b.size(), f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+                    (unsigned long long)off, bsz, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
             }
-            if (c.blob < list.blobs.size())
+            if (const uint8_t* bp = list.blob_ptr(c.blob)) {
+                const uint32_t bsz = list.blob_size(c.blob);
                 if (uint8_t* p = const_cast<uint8_t*>(guest_bytes(c.a[0] + off))) {
-                    std::memcpy(p, list.blobs[c.blob].data(), list.blobs[c.blob].size());
-                    dedup_invalidate(p, list.blobs[c.blob].size());
-                    written_cpu_write(p, list.blobs[c.blob].size());
+                    if (bsz) std::memcpy(p, bp, bsz);
+                    dedup_invalidate(p, bsz);
+                    written_cpu_write(p, bsz);
                 }
+            }
             break;
         }
         case Cmd::ReportCounter: {  // {value, timestamp}: the work before it is done when the replay gets here

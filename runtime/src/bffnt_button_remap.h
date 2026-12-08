@@ -384,7 +384,7 @@ inline bool patch_bffnt_buttons(uint8_t* b, size_t len, int style, const std::ar
         } else {
             if (code >= 0xE0E0u && code <= 0xE0E7u) slot = int(code - 0xE0E0u);
             else if (code == 0xE0EFu) slot = 8;
-            else if (code == 0xE0F0u) slot = 9;
+            else if (code == 0xE0ECu || code == 0xE0F0u) slot = 9;
         }
         if (slot >= 0) {
             idx_e[slot] = eoff;

@@ -36,7 +36,7 @@ Database load(const std::filesystem::path& root) {
     auto invalid = [&] { db.valid = false; return db; };
     std::string magic;
     size_t selected = 0, count = 0;
-    if (!(f >> magic >> selected >> count) || magic != "SUPERWONDERS_PROFILES_1" || count == 0 || count > 8)
+    if (!(f >> magic >> selected >> count) || (magic != "SUPERTREASURE_PROFILES_1" && magic != "SUPERWONDERS_PROFILES_1") || count == 0 || count > 8)
         return invalid();
     std::vector<User> users;
     for (size_t i = 0; i < count; ++i) {
@@ -60,7 +60,7 @@ bool save(const std::filesystem::path& root, const Database& db) {
     {
         std::ofstream f(tmp, std::ios::trunc);
         if (!f) return false;
-        f << "SUPERWONDERS_PROFILES_1 " << db.selected << ' ' << db.users.size() << '\n';
+        f << "SUPERTREASURE_PROFILES_1 " << db.selected << ' ' << db.users.size() << '\n';
         for (const User& u : db.users)
             f << std::hex << u.hi << ' ' << u.lo << std::dec << ' ' << std::quoted(u.name) << ' ' << std::quoted(u.icon) << '\n';
         f.flush();

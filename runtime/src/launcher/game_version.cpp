@@ -1,4 +1,4 @@
-// Game version and compatibility detection for Super Mario Bros. Wonder ExeFS, RomFS, and output folders.
+// Game version and compatibility detection for Captain Toad: Treasure Tracker ExeFS, RomFS, and output folders.
 #include "launcher/game_version.h"
 
 #include <algorithm>
@@ -15,7 +15,7 @@ namespace fs = std::filesystem;
 namespace nx::launcher {
 namespace {
 
-constexpr uint64_t kWonderProgramId = 0x01009BF0072D4000ull;
+constexpr uint64_t kSuperTreasureProgramId = 0x01009BF0072D4000ull;
 constexpr uintmax_t kMain100FlatSize = 0x359cc28ull;
 constexpr uintmax_t kMain121FlatSize = 0x3728df8ull;
 
@@ -152,7 +152,7 @@ ExefsInfo inspect_exefs(const fs::path& dir) {
     uint64_t pid = 0;
     if (read_npdm_program_id(dir / "main.npdm", pid)) {
         info.program_id = hex_u64_upper(pid);
-        if (pid != kWonderProgramId) {
+        if (pid != kSuperTreasureProgramId) {
             info.wrong_game = true;
             info.summary = "Wrong game (Title ID " + info.program_id + ", expected 01009BF0072D4000)";
             return info;

@@ -740,7 +740,7 @@ void pc_menu_init(HWND owner, const PcMenuState& state, PcMenuApply apply) {
     wc.lpfnWndProc = menu_proc;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32649));  // IDC_HAND
-    wc.lpszClassName = L"WonderRecompQuickSettings";
+    wc.lpszClassName = L"SuperTreasureRecompQuickSettings";
     RegisterClassW(&wc);
     g_menu = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, wc.lpszClassName, L"Quick Settings", WS_POPUP,
                              0, 0, kWidth, kHeight, owner, nullptr, wc.hInstance, nullptr);

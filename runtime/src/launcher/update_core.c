@@ -301,7 +301,7 @@ bool uc_path_safe(const char *path) {
 }
 
 const char *uc_strip_top(const char *zip_path) {
-    static const char top[] = "SuperWonders/";
+    static const char top[] = "SuperTreasure/";
     size_t l = sizeof top - 1;
     return !strncmp(zip_path, top, l) && zip_path[l] ? zip_path + l : NULL;
 }
@@ -374,7 +374,7 @@ bool uc_manifest_parse(const char *text, UcManifest *out, char *why, size_t why_
         s = *e ? e + 1 : e;
         if (!l) continue;
         if (!header) {
-            if (strcmp(line, "superwonders-update-manifest 1")) { snprintf(why, why_size, "not a file list of a known format"); goto bad; }
+            if (strcmp(line, "supertreasure-update-manifest 1")) { snprintf(why, why_size, "not a file list of a known format"); goto bad; }
             header = true;
         } else if (!strncmp(line, "version ", 8)) {
             snprintf(out->version, sizeof out->version, "%s", line + 8);

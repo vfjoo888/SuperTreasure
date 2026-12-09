@@ -1,21 +1,21 @@
-// SuperWonders Update (launcher/updates.h): the launcher's UPDATES page, the check, and the install. After Savage Wind's SW
+// SuperTreasure Update (launcher/updates.h): the launcher's UPDATES page, the check, and the install. After Savage Wind's SW
 // Update (github.com/Revivedx/SavageWindRecomp, MIT: runtime/platform/windows_update.c, runtime/post_update.c), with its
 // plain logic ported as launcher/update_core.c and its SHA-256 / P-256 as launcher/update_crypto.c.
 //
 // What it does, and the only things it does:
 //   - asks GitHub for the list of releases of the repository in update.ini (next to the program) and picks the newest
-//     one newer than this copy (VERSION) with this platform's file: SuperWonders-v<version>-Windows-x64.zip,
-//     SuperWonders-v<version>-Linux-x64.AppImage (the Linux release; a portable SuperWonders-v<version>-Linux-x64.tar.gz
+//     one newer than this copy (VERSION) with this platform's file: SuperTreasure-v<version>-Windows-x64.zip,
+//     SuperTreasure-v<version>-Linux-x64.AppImage (the Linux release; a portable SuperTreasure-v<version>-Linux-x64.tar.gz
 //     updates as Windows does). Pre-releases only for a copy that is one.
 //   - an AppImage is replaced as one file, in place (launcher/update_appimage.c, Savage Wind's): downloaded next to
 //     it, checked, started once (--update-health), swapped in, the old one kept as <file>.old until the next start.
 //   - downloads it and checks it against the SHA-256 GitHub publishes for it (required), and against its .sig when a
 //     release key is set: the repository owner's public key, in update.ini (pubkey=) or built in
-//     (SUPERWONDERS_UPDATE_PUBKEY). ECDSA P-256, X then Y in hex: tools/sign_update.py --public. With a key, a release
+//     (SUPERTREASURE_UPDATE_PUBKEY). ECDSA P-256, X then Y in hex: tools/sign_update.py --public. With a key, a release
 //     without a .sig, or with one that doesn't check out, is never installed; without one, the SHA-256 alone.
 //     docs/RELEASES.md says how an owner makes the key and signs releases.
 //   - unpacks it to update/staging with the system's tar, and checks every file against the release's file list
-//     (superwonders-manifest.txt: size, SHA-256, a safe relative path)
+//     (supertreasure-manifest.txt: size, SHA-256, a safe relative path)
 //   - moves the old files to update/backup and the new ones into place, keeping a journal: if anything fails, or the
 //     install is cut off, the files go back as they were (at once, or at the next start)
 //   - starts the new version's launcher, which builds the game code again if the new game-build kit needs it
@@ -23,12 +23,12 @@
 // built from the player's files), mods, and anything else a player keeps here are left alone.
 //
 // Off when there is no repository in update.ini (the default: nothing is published yet), and when a launcher installed
-// this copy and updates it (update_core.c uc_launcher_installed, SUPERWONDERS_MANAGED=<name>, RETCOMM_HOME).
+// this copy and updates it (update_core.c uc_launcher_installed, SUPERTREASURE_MANAGED=<name>, RETCOMM_HOME).
 //
-// Test hooks: SUPERWONDERS_UPDATE_REPO=<owner/name> (instead of update.ini), SUPERWONDERS_UPDATE_API=<base URL> (a local
+// Test hooks: SUPERTREASURE_UPDATE_REPO=<owner/name> (instead of update.ini), SUPERTREASURE_UPDATE_API=<base URL> (a local
 // mock of api.github.com: tools/mock_release.py; an http URL is allowed only on 127.0.0.1 / localhost, and then the
-// downloads may come from there too), SUPERWONDERS_UPDATE_AS=<version> (pretend to be that version),
-// SUPERWONDERS_UPDATE_TEST=check|apply (the launcher checks, or checks and installs, at once).
+// downloads may come from there too), SUPERTREASURE_UPDATE_AS=<version> (pretend to be that version),
+// SUPERTREASURE_UPDATE_TEST=check|apply (the launcher checks, or checks and installs, at once).
 #include "launcher/updates.h"
 
 #include <algorithm>
@@ -89,7 +89,7 @@ const char* suffix() {
 #endif
 }
 
-constexpr const char* kManifest = "superwonders-manifest.txt";
+constexpr const char* kManifest = "supertreasure-manifest.txt";
 
 fs::path u8(const std::string& s) { return fs::path(reinterpret_cast<const char8_t*>(s.c_str())); }
 std::string str(const fs::path& p) {
@@ -116,12 +116,12 @@ fs::path prog() { return u8(program_dir()); }
 fs::path work() { return appimage() ? u8(plat::data_root()) / "update" : prog() / "update"; }
 
 std::string current_version() {
-    std::string v = env("SUPERWONDERS_UPDATE_AS");
+    std::string v = env("SUPERTREASURE_UPDATE_AS");
     return v.empty() ? NX_VERSION_STRING : v;
 }
 
 std::string repo() {
-    std::string r = env("SUPERWONDERS_UPDATE_REPO");
+    std::string r = env("SUPERTREASURE_UPDATE_REPO");
     if (!r.empty()) return r;
     std::ifstream f(prog() / "update.ini");
     std::string line;
@@ -132,13 +132,13 @@ std::string repo() {
     return r;
 }
 
-// The repository owner's release key: built in (SUPERWONDERS_UPDATE_PUBKEY), else update.ini's pubkey=. "" when there
+// The repository owner's release key: built in (SUPERTREASURE_UPDATE_PUBKEY), else update.ini's pubkey=. "" when there
 // is none (the SHA-256 alone is checked). *bad: update.ini names one that isn't 128 hex digits, and then nothing is
 // installed rather than falling back to the checksum alone.
 std::string pubkey(bool* bad = nullptr) {
     if (bad) *bad = false;
-#ifdef SUPERWONDERS_UPDATE_PUBKEY
-    return SUPERWONDERS_UPDATE_PUBKEY;
+#ifdef SUPERTREASURE_UPDATE_PUBKEY
+    return SUPERTREASURE_UPDATE_PUBKEY;
 #else
     std::string k;
     std::ifstream f(prog() / "update.ini");
@@ -163,9 +163,9 @@ bool loopback(const std::string& url) {
 }
 
 std::string api_base() {
-    std::string a = env("SUPERWONDERS_UPDATE_API");
+    std::string a = env("SUPERTREASURE_UPDATE_API");
     if (!a.empty() && loopback(a)) return a;
-    if (!a.empty()) log("update: SUPERWONDERS_UPDATE_API=%s is not a local address: ignored", a.c_str());
+    if (!a.empty()) log("update: SUPERTREASURE_UPDATE_API=%s is not a local address: ignored", a.c_str());
     return "https://api.github.com";
 }
 
@@ -180,7 +180,7 @@ bool allowed_url(const std::string& url) {
 
 // ---- a launcher installed this copy? ----
 std::string managed_by() {
-    std::string m = env("SUPERWONDERS_MANAGED");
+    std::string m = env("SUPERTREASURE_MANAGED");
     if (!m.empty() && m != "0") return m;
 #if defined(_WIN32)
     const fs::path dir = prog();
@@ -221,7 +221,7 @@ bool http_get(const std::string& url, std::string* body, const fs::path* to, std
     uc.lpszHostName = host, uc.dwHostNameLength = 256;
     uc.lpszUrlPath = path, uc.dwUrlPathLength = 4096;
     if (!WinHttpCrackUrl(w.c_str(), 0, 0, &uc)) return why = "bad address " + url, false;
-    HINTERNET s = WinHttpOpen(L"SuperWonders-Update", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+    HINTERNET s = WinHttpOpen(L"SuperTreasure-Update", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                               WINHTTP_NO_PROXY_BYPASS, 0);
     HINTERNET c = s ? WinHttpConnect(s, host, uc.nPort, 0) : nullptr;
     const bool tls = uc.nScheme == INTERNET_SCHEME_HTTPS;
@@ -332,7 +332,7 @@ bool http_get(const std::string& url, std::string* body, const fs::path* to, std
         }
     });
     const int code = run_wait({"curl", "-fsSL", "--proto", "=https,http", "--max-time", "1800", "-H",
-                               "Accept: application/vnd.github+json", "-A", "SuperWonders-Update", "-o", str(out), url});
+                               "Accept: application/vnd.github+json", "-A", "SuperTreasure-Update", "-o", str(out), url});
     done = true;
     watch.join();
     if (code != 0) {
@@ -466,7 +466,7 @@ void tidy_at_start() {
         g.whats_new_pending = true;
         g.updated_to = current_version();
     }
-    if (env("SUPERWONDERS_TEST_WHATS_NEW") == "1") {
+    if (env("SUPERTREASURE_TEST_WHATS_NEW") == "1") {
         std::lock_guard lk(g.lock);
         g.whats_new_pending = true;
         if (g.updated_to.empty()) g.updated_to = current_version();
@@ -581,7 +581,7 @@ bool apply_now() {
     set_step(StepKind::Extracting, rel.zip_name, 0.0f);
     if (run_wait({tar_program(), "-xf", str(archive), "-C", str(work() / "staging")}) != 0)
         return fail("couldn't unpack " + std::string(rel.zip_name));
-    const fs::path staged = work() / "staging" / "SuperWonders";
+    const fs::path staged = work() / "staging" / "SuperTreasure";
     std::string text;
     UcManifest next{}, prev{};
     char err[256] = "";
@@ -627,7 +627,7 @@ bool apply_now() {
     for (size_t i = 0; ok && i < names.size(); i++) {
         const std::string& n = names[i];
         if (!move_aside(n)) {
-            ok = fail("couldn't move " + n + " aside (is SuperWonders running twice?)");
+            ok = fail("couldn't move " + n + " aside (is SuperTreasure running twice?)");
             break;
         }
         const fs::path to = prog() / u8(n);
@@ -718,11 +718,11 @@ void start(bool apply) {
 void updates_init(bool config_mode) {
     (void)config_mode;
     tidy_at_start();
-    if (env("SUPERWONDERS_TEST_UPDATE_BANNER") == "1") {
+    if (env("SUPERTREASURE_TEST_UPDATE_BANNER") == "1") {
         std::lock_guard lk(g.lock);
         g.st = St::Available;
         std::snprintf(g.rel.version, sizeof g.rel.version, "1.0.0");
-        std::snprintf(g.rel.zip_name, sizeof g.rel.zip_name, "SuperWonders-v1.0.0-Windows-x64.zip");
+        std::snprintf(g.rel.zip_name, sizeof g.rel.zip_name, "SuperTreasure-v1.0.0-Windows-x64.zip");
         g.rel.zip_size = 45ull << 20;
         g.message = "1.0.0 is available";
         return;
@@ -736,7 +736,7 @@ void updates_init(bool config_mode) {
         set(St::Off, "no release repository is set for this build (update.ini)");
         return;
     }
-    const std::string test = env("SUPERWONDERS_UPDATE_TEST");
+    const std::string test = env("SUPERTREASURE_UPDATE_TEST");
     if (test == "apply") start(true);
     else start(false);  // check in the background on startup so the update banner can appear
 }
@@ -772,132 +772,132 @@ void page_updates(float k) {
     };
     static constexpr UpdatesPageText kUpdatesText[13] = {
         // 0: English
-        {"Super3D Update", "SuperWonders Update", "This version",
-         "The version of Super3D you have.", "The version of SuperWonders you have.",
+        {"Super3D Update", "SuperTreasure Update", "This version",
+         "The version of Super3D you have.", "The version of SuperTreasure you have.",
          "Updates", "Not set up",
          "This build has no release repository set (update.ini next to the program), so it doesn't check for updates.",
          " installed this copy of Super3D and keeps it up to date, so Super3D Update stays out of its way: two updaters on one folder would fight over its files.",
-         " installed this copy of SuperWonders and keeps it up to date, so SuperWonders Update stays out of its way: two updaters on one folder would fight over its files.",
+         " installed this copy of SuperTreasure and keeps it up to date, so SuperTreasure Update stays out of its way: two updaters on one folder would fight over its files.",
          "Checking...", "Asking GitHub for the newest release.", "Version ", "Update now",
          "What's new", "The release's notes, in your browser.", "Restarting...", "Check for updates", "Last check: ",
          "Downloads ", ", checks it, installs it over this copy and restarts. Your saves, settings, mods and the game set up from your files stay as they are; the game code is built again only if the new version needs it."},
         // 1: Italiano
-        {"Aggiornamento Super3D", "Aggiornamento SuperWonders", "Versione attuale",
-         "La versione di Super3D in uso.", "La versione di SuperWonders in uso.",
+        {"Aggiornamento Super3D", "Aggiornamento SuperTreasure", "Versione attuale",
+         "La versione di Super3D in uso.", "La versione di SuperTreasure in uso.",
          "Aggiornamenti", "Non configurati",
          "Questa build non ha un repository di rilascio configurato (update.ini accanto al programma), quindi non controlla gli aggiornamenti.",
          " ha installato questa copia di Super3D e la mantiene aggiornata, quindi Aggiornamento Super3D non interferisce: due updater sulla stessa cartella andrebbero in conflitto.",
-         " ha installato questa copia di SuperWonders e la mantiene aggiornata, quindi Aggiornamento SuperWonders non interferisce: due updater sulla stessa cartella andrebbero in conflitto.",
+         " ha installato questa copia di SuperTreasure e la mantiene aggiornata, quindi Aggiornamento SuperTreasure non interferisce: due updater sulla stessa cartella andrebbero in conflitto.",
          "Controllo in corso...", "Richiesta a GitHub dell'ultima versione.", "Versione ", "Aggiorna ora",
          "Novità", "Le note di rilascio, nel browser.", "Riavvio in corso...", "Controlla aggiornamenti", "Ultimo controllo: ",
          "Scarica ", ", lo verifica, lo installa sopra questa copia e riavvia. Salvataggi, impostazioni, mod e file di gioco restano intatti; il codice di gioco viene ricompilato solo se la nuova versione lo richiede."},
         // 2: Deutsch
-        {"Super3D-Update", "SuperWonders-Update", "Diese Version",
-         "Die installierte Version von Super3D.", "Die installierte Version von SuperWonders.",
+        {"Super3D-Update", "SuperTreasure-Update", "Diese Version",
+         "Die installierte Version von Super3D.", "Die installierte Version von SuperTreasure.",
          "Updates", "Nicht eingerichtet",
          "Für diesen Build ist kein Release-Repository festgelegt (update.ini neben dem Programm), daher wird nicht nach Updates gesucht.",
          " hat diese Kopie von Super3D installiert und hält sie aktuell, daher hält sich Super3D-Update heraus: Zwei Updater im selben Ordner würden sich gegenseitig stören.",
-         " hat diese Kopie von SuperWonders installiert und hält sie aktuell, daher hält sich SuperWonders-Update heraus: Zwei Updater im selben Ordner würden sich gegenseitig stören.",
+         " hat diese Kopie von SuperTreasure installiert und hält sie aktuell, daher hält sich SuperTreasure-Update heraus: Zwei Updater im selben Ordner würden sich gegenseitig stören.",
          "Suche läuft...", "GitHub wird nach dem neuesten Release gefragt.", "Version ", "Jetzt aktualisieren",
          "Was ist neu", "Die Versionshinweise im Browser.", "Neustart...", "Nach Updates suchen", "Letzte Prüfung: ",
          "Lädt ", " herunter, prüft es, installiert es über diese Kopie und startet neu. Spielstände, Einstellungen, Mods und Spieldateien bleiben erhalten; der Spielcode wird nur bei Bedarf neu erstellt."},
         // 3: Français
-        {"Mise à jour Super3D", "Mise à jour SuperWonders", "Version actuelle",
-         "La version de Super3D que vous utilisez.", "La version de SuperWonders que vous utilisez.",
+        {"Mise à jour Super3D", "Mise à jour SuperTreasure", "Version actuelle",
+         "La version de Super3D que vous utilisez.", "La version de SuperTreasure que vous utilisez.",
          "Mises à jour", "Non configuré",
          "Cette version n'a aucun dépôt de publication configuré (update.ini à côté du programme), elle ne recherche donc pas de mises à jour.",
          " a installé cette copie de Super3D et la maintient à jour, donc Mise à jour Super3D n'intervient pas : deux programmes de mise à jour sur un même dossier entreraient en conflit.",
-         " a installé cette copie de SuperWonders et la maintient à jour, donc Mise à jour SuperWonders n'intervient pas : deux programmes de mise à jour sur un même dossier entreraient en conflit.",
+         " a installé cette copie de SuperTreasure et la maintient à jour, donc Mise à jour SuperTreasure n'intervient pas : deux programmes de mise à jour sur un même dossier entreraient en conflit.",
          "Vérification...", "Demande de la dernière version à GitHub.", "Version ", "Mettre à jour",
          "Nouveautés", "Les notes de version, dans votre navigateur.", "Redémarrage...", "Rechercher des mises à jour", "Dernière vérification : ",
          "Télécharge ", ", le vérifie, l'installe par-dessus cette copie et redémarre. Vos sauvegardes, paramètres, mods et fichiers du jeu restent intacts ; le code du jeu n'est recompilé que si la nouvelle version l'exige."},
         // 4: Español
-        {"Actualización de Super3D", "Actualización de SuperWonders", "Esta versión",
-         "La versión de Super3D que tienes.", "La versión de SuperWonders que tienes.",
+        {"Actualización de Super3D", "Actualización de SuperTreasure", "Esta versión",
+         "La versión de Super3D que tienes.", "La versión de SuperTreasure que tienes.",
          "Actualizaciones", "Sin configurar",
          "Esta compilación no tiene ningún repositorio de versiones configurado (update.ini junto al programa), por lo que no busca actualizaciones.",
          " instaló esta copia de Super3D y la mantiene actualizada, así que Actualización de Super3D no interfiere: dos actualizadores en la misma carpeta entrarían en conflicto.",
-         " instaló esta copia de SuperWonders y la mantiene actualizada, así que Actualización de SuperWonders no interfiere: dos actualizadores en la misma carpeta entrarían en conflicto.",
+         " instaló esta copia de SuperTreasure y la mantiene actualizada, así que Actualización de SuperTreasure no interfiere: dos actualizadores en la misma carpeta entrarían en conflicto.",
          "Comprobando...", "Consultando a GitHub la versión más reciente.", "Versión ", "Actualizar ahora",
          "Novedades", "Las notas de la versión, en tu navegador.", "Reiniciando...", "Buscar actualizaciones", "Última comprobación: ",
          "Descarga ", ", lo comprueba, lo instala sobre esta copia y reinicia. Tus partidas, ajustes, mods y archivos del juego se conservan; el código solo se recompila si la nueva versión lo necesita."},
         // 5: 한국어
-        {"Super3D 업데이트", "SuperWonders 업데이트", "현재 버전",
-         "현재 사용 중인 Super3D 버전입니다.", "현재 사용 중인 SuperWonders 버전입니다.",
+        {"Super3D 업데이트", "SuperTreasure 업데이트", "현재 버전",
+         "현재 사용 중인 Super3D 버전입니다.", "현재 사용 중인 SuperTreasure 버전입니다.",
          "업데이트", "설정되지 않음",
          "이 빌드에는 릴리스 저장소가 설정되어 있지 않아(프로그램 옆의 update.ini) 업데이트를 확인하지 않습니다.",
          "가 이 Super3D 사본을 설치하고 최신 상태로 유지하므로 Super3D 업데이트는 개입하지 않습니다. 한 폴더에 두 업데이터가 있으면 충돌합니다.",
-         "가 이 SuperWonders 사본을 설치하고 최신 상태로 유지하므로 SuperWonders 업데이트는 개입하지 않습니다. 한 폴더에 두 업데이터가 있으면 충돌합니다.",
+         "가 이 SuperTreasure 사본을 설치하고 최신 상태로 유지하므로 SuperTreasure 업데이트는 개입하지 않습니다. 한 폴더에 두 업데이터가 있으면 충돌합니다.",
          "확인 중...", "GitHub에 최신 릴리스를 요청하고 있습니다.", "버전 ", "지금 업데이트",
          "새로운 기능", "브라우저에서 릴리스 노트를 봅니다.", "다시 시작하는 중...", "업데이트 확인", "마지막 확인: ",
          "다운로드: ", " — 확인 후 이 사본에 덮어써 설치하고 다시 시작합니다. 저장 데이터, 설정, 모드 및 게임 파일은 유지되며, 새 버전에 필요한 경우에만 게임 코드를 다시 빌드합니다."},
         // 6: 日本語
-        {"Super3D アップデート", "SuperWonders アップデート", "現在のバージョン",
-         "お使いの Super3D のバージョンです。", "お使いの SuperWonders のバージョンです。",
+        {"Super3D アップデート", "SuperTreasure アップデート", "現在のバージョン",
+         "お使いの Super3D のバージョンです。", "お使いの SuperTreasure のバージョンです。",
          "アップデート", "未設定",
          "このビルドにはリリースリポジトリが設定されていないため（プログラム横の update.ini）、更新を確認しません。",
          " がこの Super3D をインストールして最新に保っているため、Super3D アップデートは介入しません（同じフォルダーで2つのアップデータが競合するため）。",
-         " がこの SuperWonders をインストールして最新に保っているため、SuperWonders アップデートは介入しません（同じフォルダーで2つのアップデータが競合するため）。",
+         " がこの SuperTreasure をインストールして最新に保っているため、SuperTreasure アップデートは介入しません（同じフォルダーで2つのアップデータが競合するため）。",
          "確認中...", "GitHub に最新リリースを問い合わせています。", "バージョン ", "今すぐ更新",
          "更新内容", "ブラウザーでリリースノートを開きます。", "再起動中...", "アップデートを確認", "前回の確認: ",
          "ダウンロード: ", " — 検証後、このコピーに上書きインストールして再起動します。セーブデータ、設定、MOD、ゲームファイルは維持され、必要な場合のみゲームコードを再ビルドします。"},
         // 7: العربية
-        {"تحديث Super3D", "تحديث SuperWonders", "هذا الإصدار",
-         "إصدار Super3D المثبت لديك.", "إصدار SuperWonders المثبت لديك.",
+        {"تحديث Super3D", "تحديث SuperTreasure", "هذا الإصدار",
+         "إصدار Super3D المثبت لديك.", "إصدار SuperTreasure المثبت لديك.",
          "التحديثات", "غير مُعدّ",
          "لم يتم تعيين مستودع إصدارات لهذه النسخة (update.ini بجانب البرنامج)، لذا لا تتحقق من التحديثات.",
          " قام بتثبيت هذه النسخة من Super3D ويحافظ على تحديثها، لذا يتنحى تحديث Super3D جانباً لتجنب تعارض محدّثين على نفس المجلد.",
-         " قام بتثبيت هذه النسخة من SuperWonders ويحافظ على تحديثها، لذا يتنحى تحديث SuperWonders جانباً لتجنب تعارض محدّثين على نفس المجلد.",
+         " قام بتثبيت هذه النسخة من SuperTreasure ويحافظ على تحديثها، لذا يتنحى تحديث SuperTreasure جانباً لتجنب تعارض محدّثين على نفس المجلد.",
          "جارٍ التحقق...", "جارٍ سؤال GitHub عن أحدث إصدار.", "الإصدار ", "تحديث الآن",
          "ما الجديد", "ملاحظات الإصدار في متصفحك.", "جارٍ إعادة التشغيل...", "التحقق من التحديثات", "آخر تحقق: ",
          "يقوم بتنزيل ", "، ثم يتحقق منه ويثبته فوق هذه النسخة ويعيد التشغيل. تبقى ملفات الحفظ والإعدادات والتعديلات وملفات اللعبة كما هي؛ ولا يُعاد بناء كود اللعبة إلا إذا تطلب الإصدار الجديد ذلك."},
         // 8: Русский
-        {"Обновление Super3D", "Обновление SuperWonders", "Текущая версия",
-         "Используемая версия Super3D.", "Используемая версия SuperWonders.",
+        {"Обновление Super3D", "Обновление SuperTreasure", "Текущая версия",
+         "Используемая версия Super3D.", "Используемая версия SuperTreasure.",
          "Обновления", "Не настроено",
          "Для этой сборки не задан репозиторий релизов (update.ini рядом с программой), поэтому проверка обновлений отключена.",
          " установил эту копию Super3D и поддерживает её в актуальном состоянии, поэтому Обновление Super3D не вмешивается, чтобы два загрузчика не конфликтовали.",
-         " установил эту копию SuperWonders и поддерживает её в актуальном состоянии, поэтому Обновление SuperWonders не вмешивается, чтобы два загрузчика не конфликтовали.",
+         " установил эту копию SuperTreasure и поддерживает её в актуальном состоянии, поэтому Обновление SuperTreasure не вмешивается, чтобы два загрузчика не конфликтовали.",
          "Проверка...", "Запрос последнего релиза на GitHub.", "Версия ", "Обновить сейчас",
          "Что нового", "Примечания к релизу в браузере.", "Перезапуск...", "Проверить обновления", "Последняя проверка: ",
          "Загружает ", ", проверяет, устанавливает поверх этой копии и перезапускает. Сохранения, настройки, моды и файлы игры останутся на месте; пересборка кода игры выполняется только при необходимости."},
         // 9: Türkçe
-        {"Super3D Güncellemesi", "SuperWonders Güncellemesi", "Bu sürüm",
-         "Sahip olduğunuz Super3D sürümü.", "Sahip olduğunuz SuperWonders sürümü.",
+        {"Super3D Güncellemesi", "SuperTreasure Güncellemesi", "Bu sürüm",
+         "Sahip olduğunuz Super3D sürümü.", "Sahip olduğunuz SuperTreasure sürümü.",
          "Güncellemeler", "Kurulmadı",
          "Bu derleme için bir sürüm deposu ayarlanmamış (programın yanındaki update.ini), bu yüzden güncellemeleri denetlemiyor.",
          " bu Super3D kopyasını yükledi ve güncel tutuyor, bu nedenle Super3D Güncellemesi araya girmez: aynı klasörde iki güncelleyici çakışır.",
-         " bu SuperWonders kopyasını yükledi ve güncel tutuyor, bu nedenle SuperWonders Güncellemesi araya girmez: aynı klasörde iki güncelleyici çakışır.",
+         " bu SuperTreasure kopyasını yükledi ve güncel tutuyor, bu nedenle SuperTreasure Güncellemesi araya girmez: aynı klasörde iki güncelleyici çakışır.",
          "Denetleniyor...", "GitHub'dan en yeni sürüm soruluyor.", "Sürüm ", "Şimdi güncelle",
          "Yenilikler", "Sürüm notları tarayıcınızda açılır.", "Yeniden başlatılıyor...", "Güncellemeleri denetle", "Son denetim: ",
          "İndirilir: ", ", doğrulanır, bu kopyanın üzerine kurulur ve yeniden başlatılır. Kayıtlarınız, ayarlarınız, modlarınız ve oyun dosyalarınız korunur; oyun kodu yalnızca yeni sürüm gerektirirse yeniden derlenir."},
         // 10: Nederlands
-        {"Super3D-update", "SuperWonders-update", "Deze versie",
-         "De versie van Super3D die je hebt.", "De versie van SuperWonders die je hebt.",
+        {"Super3D-update", "SuperTreasure-update", "Deze versie",
+         "De versie van Super3D die je hebt.", "De versie van SuperTreasure die je hebt.",
          "Updates", "Niet ingesteld",
          "Deze build heeft geen release-repository ingesteld (update.ini naast het programma) en controleert dus niet op updates.",
          " heeft deze kopie van Super3D geïnstalleerd en houdt hem up-to-date, dus Super3D-update bemoeit zich er niet mee: twee updaters in één map zouden conflicteren.",
-         " heeft deze kopie van SuperWonders geïnstalleerd en houdt hem up-to-date, dus SuperWonders-update bemoeit zich er niet mee: twee updaters in één map zouden conflicteren.",
+         " heeft deze kopie van SuperTreasure geïnstalleerd en houdt hem up-to-date, dus SuperTreasure-update bemoeit zich er niet mee: twee updaters in één map zouden conflicteren.",
          "Controleren...", "GitHub vragen om de nieuwste release.", "Versie ", "Nu bijwerken",
          "Wat is er nieuw", "De release-opmerkingen in je browser.", "Opnieuw opstarten...", "Controleren op updates", "Laatste controle: ",
          "Downloadt ", ", controleert het, installeert het over deze kopie en start opnieuw op. Je opgeslagen spellen, instellingen, mods en spelbestanden blijven behouden; de spelcode wordt alleen opnieuw gebouwd als de nieuwe versie dat vereist."},
         // 11: 简体中文
-        {"Super3D 更新", "SuperWonders 更新", "当前版本",
-         "你正在使用的 Super3D 版本。", "你正在使用的 SuperWonders 版本。",
+        {"Super3D 更新", "SuperTreasure 更新", "当前版本",
+         "你正在使用的 Super3D 版本。", "你正在使用的 SuperTreasure 版本。",
          "更新", "未配置",
          "此构建未设置发布仓库（程序旁的 update.ini），因此不会检查更新。",
          " 已安装此 Super3D 副本并负责保持更新，因此 Super3D 更新不会介入：同一文件夹中的两个更新器会发生冲突。",
-         " 已安装此 SuperWonders 副本并负责保持更新，因此 SuperWonders 更新不会介入：同一文件夹中的两个更新器会发生冲突。",
+         " 已安装此 SuperTreasure 副本并负责保持更新，因此 SuperTreasure 更新不会介入：同一文件夹中的两个更新器会发生冲突。",
          "正在检查...", "正在向 GitHub 查询最新版本。", "版本 ", "立即更新",
          "更新日志", "在浏览器中查看发布说明。", "正在重启...", "检查更新", "上次检查：",
          "将下载 ", "，校验后覆盖安装到此副本并重启。你的存档、设置、模组和游戏文件都会保留；仅当新版本需要时才会重新编译游戏代码。"},
         // 12: 繁體中文
-        {"Super3D 更新", "SuperWonders 更新", "目前版本",
-         "你正在使用的 Super3D 版本。", "你正在使用的 SuperWonders 版本。",
+        {"Super3D 更新", "SuperTreasure 更新", "目前版本",
+         "你正在使用的 Super3D 版本。", "你正在使用的 SuperTreasure 版本。",
          "更新", "未設定",
          "此建置未設定發布儲存庫（程式旁的 update.ini），因此不會檢查更新。",
          " 已安裝此 Super3D 複本並負責維持更新，因此 Super3D 更新不會介入：同一資料夾中的兩個更新器會發生衝突。",
-         " 已安裝此 SuperWonders 複本並負責維持更新，因此 SuperWonders 更新不會介入：同一資料夾中的兩個更新器會發生衝突。",
+         " 已安裝此 SuperTreasure 複本並負責維持更新，因此 SuperTreasure 更新不會介入：同一資料夾中的兩個更新器會發生衝突。",
          "正在檢查...", "正在向 GitHub 查詢最新版本。", "版本 ", "立即更新",
          "更新日誌", "在瀏覽器中檢視發布說明。", "正在重新啟動...", "檢查更新", "上次檢查：",
          "將下載 ", "，驗證後覆寫安裝至此複本並重新啟動。你的存檔、設定、模組與遊戲檔案都會保留；僅當新版本需要時才會重新編譯遊戲程式碼。"},
@@ -929,11 +929,11 @@ void page_updates(float k) {
             {"正在準備更新...", "正在下載更新...", "正在校驗雜湊...", "正在驗證簽章...", "正在解壓縮檔案...", "正在校驗檔案...", "正在安裝更新...", "正在重新啟動..."},
         };
         static constexpr const char* kUpdatingTitle[13] = {
-            "Updating SuperWonders...", "Aggiornamento di SuperWonders...", "SuperWonders wird aktualisiert...",
-            "Mise à jour de SuperWonders...", "Actualizando SuperWonders...", "SuperWonders 업데이트 중...",
-            "SuperWonders を更新中...", "جارٍ تحديث SuperWonders...", "Обновление SuperWonders...",
-            "SuperWonders güncelleniyor...", "SuperWonders bijwerken...", "正在更新 SuperWonders...",
-            "正在更新 SuperWonders...",
+            "Updating SuperTreasure...", "Aggiornamento di SuperTreasure...", "SuperTreasure wird aktualisiert...",
+            "Mise à jour de SuperTreasure...", "Actualizando SuperTreasure...", "SuperTreasure 업데이트 중...",
+            "SuperTreasure を更新中...", "جارٍ تحديث SuperTreasure...", "Обновление SuperTreasure...",
+            "SuperTreasure güncelleniyor...", "SuperTreasure bijwerken...", "正在更新 SuperTreasure...",
+            "正在更新 SuperTreasure...",
         };
         static constexpr const char* kUpdatingNote[13] = {
             "Please keep the launcher open until the update finishes.",
@@ -1057,69 +1057,69 @@ void draw_whats_new_dialog(float w, float h, float k) {
     };
     static constexpr WhatsNewText kWhatsNewText[13] = {
         // 0: English
-        {"Updated to SuperWonders %s",
-         "SuperWonders was updated from %s to %s. Your saves, settings, mods, and game files were kept intact.",
-         "SuperWonders was updated to %s. Your saves, settings, mods, and game files were kept intact.",
+        {"Updated to SuperTreasure %s",
+         "SuperTreasure was updated from %s to %s. Your saves, settings, mods, and game files were kept intact.",
+         "SuperTreasure was updated to %s. Your saves, settings, mods, and game files were kept intact.",
          "View changelog", "Continue"},
         // 1: Italiano
-        {"Aggiornato a SuperWonders %s",
-         "SuperWonders è stato aggiornato da %s a %s. Salvataggi, impostazioni, mod e file di gioco sono rimasti intatti.",
-         "SuperWonders è stato aggiornato alla versione %s. Salvataggi, impostazioni, mod e file di gioco sono rimasti intatti.",
+        {"Aggiornato a SuperTreasure %s",
+         "SuperTreasure è stato aggiornato da %s a %s. Salvataggi, impostazioni, mod e file di gioco sono rimasti intatti.",
+         "SuperTreasure è stato aggiornato alla versione %s. Salvataggi, impostazioni, mod e file di gioco sono rimasti intatti.",
          "Vedi novità", "Continua"},
         // 2: Deutsch
-        {"Auf SuperWonders %s aktualisiert",
-         "SuperWonders wurde von %s auf %s aktualisiert. Spielstände, Einstellungen, Mods und Spieldateien blieben erhalten.",
-         "SuperWonders wurde auf %s aktualisiert. Spielstände, Einstellungen, Mods und Spieldateien blieben erhalten.",
+        {"Auf SuperTreasure %s aktualisiert",
+         "SuperTreasure wurde von %s auf %s aktualisiert. Spielstände, Einstellungen, Mods und Spieldateien blieben erhalten.",
+         "SuperTreasure wurde auf %s aktualisiert. Spielstände, Einstellungen, Mods und Spieldateien blieben erhalten.",
          "Änderungen ansehen", "Weiter"},
         // 3: Français
-        {"Mis à jour vers SuperWonders %s",
-         "SuperWonders a été mis à jour de %s vers %s. Vos sauvegardes, paramètres, mods et fichiers du jeu ont été conservés.",
-         "SuperWonders a été mis à jour vers %s. Vos sauvegardes, paramètres, mods et fichiers du jeu ont été conservés.",
+        {"Mis à jour vers SuperTreasure %s",
+         "SuperTreasure a été mis à jour de %s vers %s. Vos sauvegardes, paramètres, mods et fichiers du jeu ont été conservés.",
+         "SuperTreasure a été mis à jour vers %s. Vos sauvegardes, paramètres, mods et fichiers du jeu ont été conservés.",
          "Voir les nouveautés", "Continuer"},
         // 4: Español
-        {"Actualizado a SuperWonders %s",
-         "SuperWonders se ha actualizado de %s a %s. Tus partidas, ajustes, mods y archivos del juego se han conservado.",
-         "SuperWonders se ha actualizado a %s. Tus partidas, ajustes, mods y archivos del juego se han conservado.",
+        {"Actualizado a SuperTreasure %s",
+         "SuperTreasure se ha actualizado de %s a %s. Tus partidas, ajustes, mods y archivos del juego se han conservado.",
+         "SuperTreasure se ha actualizado a %s. Tus partidas, ajustes, mods y archivos del juego se han conservado.",
          "Ver novedades", "Continuar"},
         // 5: 한국어
-        {"SuperWonders %s(으)로 업데이트됨",
-         "SuperWonders가 %s에서 %s(으)로 업데이트되었습니다. 저장 데이터, 설정, 모드 및 게임 파일은 그대로 유지되었습니다.",
-         "SuperWonders가 %s(으)로 업데이트되었습니다. 저장 데이터, 설정, 모드 및 게임 파일은 그대로 유지되었습니다.",
+        {"SuperTreasure %s(으)로 업데이트됨",
+         "SuperTreasure가 %s에서 %s(으)로 업데이트되었습니다. 저장 데이터, 설정, 모드 및 게임 파일은 그대로 유지되었습니다.",
+         "SuperTreasure가 %s(으)로 업데이트되었습니다. 저장 데이터, 설정, 모드 및 게임 파일은 그대로 유지되었습니다.",
          "변경 사항 보기", "계속"},
         // 6: 日本語
-        {"SuperWonders %s に更新しました",
-         "SuperWonders を %s から %s に更新しました。セーブデータ、設定、MOD、ゲームファイルは維持されています。",
-         "SuperWonders を %s に更新しました。セーブデータ、設定、MOD、ゲームファイルは維持されています。",
+        {"SuperTreasure %s に更新しました",
+         "SuperTreasure を %s から %s に更新しました。セーブデータ、設定、MOD、ゲームファイルは維持されています。",
+         "SuperTreasure を %s に更新しました。セーブデータ、設定、MOD、ゲームファイルは維持されています。",
          "更新内容を見る", "続ける"},
         // 7: العربية
-        {"تم التحديث إلى SuperWonders %s",
-         "تم تحديث SuperWonders من %s إلى %s. تم الاحتفاظ بملفات الحفظ والإعدادات والتعديلات وملفات اللعبة.",
-         "تم تحديث SuperWonders إلى %s. تم الاحتفاظ بملفات الحفظ والإعدادات والتعديلات وملفات اللعبة.",
+        {"تم التحديث إلى SuperTreasure %s",
+         "تم تحديث SuperTreasure من %s إلى %s. تم الاحتفاظ بملفات الحفظ والإعدادات والتعديلات وملفات اللعبة.",
+         "تم تحديث SuperTreasure إلى %s. تم الاحتفاظ بملفات الحفظ والإعدادات والتعديلات وملفات اللعبة.",
          "عرض ما الجديد", "متابعة"},
         // 8: Русский
-        {"Обновлено до SuperWonders %s",
-         "SuperWonders обновлён с %s до %s. Сохранения, настройки, моды и файлы игры сохранены.",
-         "SuperWonders обновлён до %s. Сохранения, настройки, моды и файлы игры сохранены.",
+        {"Обновлено до SuperTreasure %s",
+         "SuperTreasure обновлён с %s до %s. Сохранения, настройки, моды и файлы игры сохранены.",
+         "SuperTreasure обновлён до %s. Сохранения, настройки, моды и файлы игры сохранены.",
          "Список изменений", "Продолжить"},
         // 9: Türkçe
-        {"SuperWonders %s sürümüne güncellendi",
-         "SuperWonders, %s sürümünden %s sürümüne güncellendi. Kayıtlarınız, ayarlarınız, modlarınız ve oyun dosyalarınız korundu.",
-         "SuperWonders, %s sürümüne güncellendi. Kayıtlarınız, ayarlarınız, modlarınız ve oyun dosyalarınız korundu.",
+        {"SuperTreasure %s sürümüne güncellendi",
+         "SuperTreasure, %s sürümünden %s sürümüne güncellendi. Kayıtlarınız, ayarlarınız, modlarınız ve oyun dosyalarınız korundu.",
+         "SuperTreasure, %s sürümüne güncellendi. Kayıtlarınız, ayarlarınız, modlarınız ve oyun dosyalarınız korundu.",
          "Yenilikleri gör", "Devam et"},
         // 10: Nederlands
-        {"Bijgewerkt naar SuperWonders %s",
-         "SuperWonders is bijgewerkt van %s naar %s. Je opgeslagen spellen, instellingen, mods en spelbestanden zijn behouden.",
-         "SuperWonders is bijgewerkt naar %s. Je opgeslagen spellen, instellingen, mods en spelbestanden zijn behouden.",
+        {"Bijgewerkt naar SuperTreasure %s",
+         "SuperTreasure is bijgewerkt van %s naar %s. Je opgeslagen spellen, instellingen, mods en spelbestanden zijn behouden.",
+         "SuperTreasure is bijgewerkt naar %s. Je opgeslagen spellen, instellingen, mods en spelbestanden zijn behouden.",
          "Wijzigingen bekijken", "Doorgaan"},
         // 11: 简体中文
-        {"已更新到 SuperWonders %s",
-         "SuperWonders 已从 %s 更新到 %s。你的存档、设置、模组和游戏文件均已保留。",
-         "SuperWonders 已更新到 %s。你的存档、设置、模组和游戏文件均已保留。",
+        {"已更新到 SuperTreasure %s",
+         "SuperTreasure 已从 %s 更新到 %s。你的存档、设置、模组和游戏文件均已保留。",
+         "SuperTreasure 已更新到 %s。你的存档、设置、模组和游戏文件均已保留。",
          "查看更新日志", "继续"},
         // 12: 繁體中文
-        {"已更新至 SuperWonders %s",
-         "SuperWonders 已從 %s 更新至 %s。你的存檔、設定、模組與遊戲檔案皆已保留。",
-         "SuperWonders 已更新至 %s。你的存檔、設定、模組與遊戲檔案皆已保留。",
+        {"已更新至 SuperTreasure %s",
+         "SuperTreasure 已從 %s 更新至 %s。你的存檔、設定、模組與遊戲檔案皆已保留。",
+         "SuperTreasure 已更新至 %s。你的存檔、設定、模組與遊戲檔案皆已保留。",
          "檢視更新日誌", "繼續"},
     };
 

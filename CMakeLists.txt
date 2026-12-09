@@ -551,7 +551,7 @@ target_compile_definitions(${NX_GAME} PRIVATE NX_GAME_NAME="${NX_GAME}" NX_GAMEL
                            NX_GAME_LIBRARY=$<BOOL:${NX_GAME_LIBRARY}> NX_VERSION_STRING="${NX_VERSION}")
 # SuperWonders Update (launcher/updates.cpp): with a release key's public half (tools/sign_update.py --public), only
 # signed releases are installed; without one, GitHub's SHA-256 of the archive is still required.
-set(SUPERWONDERS_UPDATE_PUBKEY "" CACHE STRING "Release signing key, public half (128 hex digits); empty: not required")
-if(SUPERWONDERS_UPDATE_PUBKEY)
-    target_compile_definitions(${NX_GAME} PRIVATE SUPERWONDERS_UPDATE_PUBKEY="${SUPERWONDERS_UPDATE_PUBKEY}")
+set(SUPERTREASURE_UPDATE_PUBKEY "" CACHE STRING "Release signing key, public half (128 hex digits); empty: not required")
+if(SUPERTREASURE_UPDATE_PUBKEY)
+    target_compile_definitions(${NX_GAME} PRIVATE SUPERTREASURE_UPDATE_PUBKEY="${SUPERTREASURE_UPDATE_PUBKEY}")
 endif()

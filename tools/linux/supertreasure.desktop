@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=SuperTreasure
+Comment=Captain Toad: Treasure Tracker, recompiled for PC (bring your own game files)
+Exec=supertreasure
+Icon=supertreasure
+Categories=Game;
+Terminal=false
+Actions=Configuration;
+
+[Desktop Action Configuration]
+Name=SuperTreasure Launcher
+Exec=supertreasure --config

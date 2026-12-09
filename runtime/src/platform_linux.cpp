@@ -275,7 +275,7 @@ std::string default_data_root() {
         if (image && *image && appdir && realpath(appdir, mount) && self.rfind(std::string(mount) + "/", 0) == 0) {
             const char *xdg = std::getenv("XDG_DATA_HOME"), *home = std::getenv("HOME");
             const std::string base = xdg && *xdg ? xdg : std::string(home && *home ? home : "/tmp") + "/.local/share";
-            return base + "/superwonders";
+            return base + "/supertreasure";
         }
         const std::string dir = self.substr(0, self.rfind('/'));
         std::error_code ec;

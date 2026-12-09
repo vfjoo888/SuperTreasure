@@ -1236,7 +1236,7 @@ static void metrics_init(HWND owner) {
     WNDCLASSW wc{};
     wc.lpfnWndProc = metrics_wndproc;
     wc.hInstance = GetModuleHandleW(nullptr);
-    wc.lpszClassName = L"WonderRecompMetricsOverlay";
+    wc.lpszClassName = L"SuperTreasureRecompMetricsOverlay";
     RegisterClassW(&wc);
     HWND overlay = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                                    wc.lpszClassName, L"Wonder Metrics", WS_POPUP, 0, 0, 320, 180, owner, nullptr,

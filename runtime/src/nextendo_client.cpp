@@ -197,7 +197,7 @@ bool http_request(const std::string& method, const std::string& path, const std:
     std::wstring wpath(path.begin(), path.end());
     std::wstring wheaders(headers.begin(), headers.end());
 
-    HINTERNET ses = WinHttpOpen(L"SuperWonders/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+    HINTERNET ses = WinHttpOpen(L"SuperTreasure/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                                 WINHTTP_NO_PROXY_BYPASS, 0);
     if (!ses) return false;
     HINTERNET con = WinHttpConnect(ses, whost.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
@@ -687,7 +687,7 @@ bool begin_oauth_login() {
             const char* html =
                 "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n"
                 "<html><body style='font-family:sans-serif;background:#111;color:#eee;padding:40px'>"
-                "<h2>Nextendo login complete</h2><p>You can close this tab and return to SuperWonders.</p>"
+                "<h2>Nextendo login complete</h2><p>You can close this tab and return to SuperTreasure.</p>"
                 "</body></html>";
             ::send(cli, html, int(std::strlen(html)), 0);
             close_sock(cli);

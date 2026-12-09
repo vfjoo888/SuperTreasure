@@ -219,7 +219,7 @@ bool send_activity_locked() {
                    "\"details\":\"" + json_escape(g_details) + "\","
                    + (!g_state.empty() ? "\"state\":\"" + json_escape(g_state) + "\"," : "") +
                    "\"timestamps\":{\"start\":" + std::to_string(g_start_time) + "},"
-                   "\"assets\":{\"large_image\":\"wonder\",\"large_text\":\"Super Mario Bros. Wonder\"}"
+                   "\"assets\":{\"large_image\":\"supertreasure\",\"large_text\":\"Captain Toad: Treasure Tracker\"}"
                    "}";
     } else {
         activity = "\"activity\":null";

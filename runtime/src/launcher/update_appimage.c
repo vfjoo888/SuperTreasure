@@ -130,12 +130,12 @@ static bool curl_problem(int rc, UpdateProblem *p) {
     switch (rc) {
         case 127:
             return fail(p, "no_curl", "curl is not installed",
-                        "SuperWonders uses your system's curl program to download updates and could not find it. Install "
+                        "SuperTreasure uses your system's curl program to download updates and could not find it. Install "
                         "curl with your distribution's package manager, or get the new AppImage from the project's "
                         "GitHub releases page.");
         case 6:
             return fail(p, "no_internet", "No internet connection",
-                        "SuperWonders could not find GitHub, where the updates are. Check that this device is connected "
+                        "SuperTreasure could not find GitHub, where the updates are. Check that this device is connected "
                         "to the internet and try again. You can keep playing the version you have.");
         case 5:
             return fail(p, "proxy", "The proxy settings don't work",
@@ -201,7 +201,7 @@ static bool http_problem(long code, const char *headers, UpdateProblem *p) {
     if (code >= 500)
         return fail(p, "github_down", "GitHub is having problems",
                     "GitHub answered with an error of its own (HTTP %ld). Nothing is wrong on your side: try again in a few minutes.", code);
-    return fail(p, "bad_response", "GitHub sent an unexpected answer", "SuperWonders received HTTP %ld. Try again later.", code);
+    return fail(p, "bad_response", "GitHub sent an unexpected answer", "SuperTreasure received HTTP %ld. Try again later.", code);
 }
 
 static char *read_text(const char *path, size_t max, size_t *out_n) {
@@ -247,7 +247,7 @@ static bool download(const UcRelease *r, const char *part, volatile float *progr
         if (have > r->zip_size) remove(part), have = 0;
         if (have == r->zip_size) return true;
         char *const argv[] = {"curl", "-sS", "-L", "--fail", "-C", "-", "--connect-timeout", "15", "--speed-limit", "1024",
-                              "--speed-time", "45", "-A", "SuperWonders-Update", "-o", (char *)part, (char *)r->zip_url, NULL};
+                              "--speed-time", "45", "-A", "SuperTreasure-Update", "-o", (char *)part, (char *)r->zip_url, NULL};
         int rc = run(argv, NULL, 0, true, part, 0, r->zip_size, progress, 0.0f, 0.8f);
         if (!rc && file_size(part) == r->zip_size) return true;
         if (rc == 33) {  // (the server can't continue from there: from the start)
@@ -277,7 +277,7 @@ bool appimage_install(const char *work, const UcRelease *r, const char *pubkey_h
     snprintf(sigf, sizeof sigf, "%s/update.sig", work);
     snprintf(old, sizeof old, "%s.old", self);
     if (access(dir, W_OK))
-        return fail(p, "read_only", "SuperWonders can't write in this folder",
+        return fail(p, "read_only", "SuperTreasure can't write in this folder",
                     "The system does not allow writing in:\n%s\n\nMove the AppImage somewhere in your home folder and try again.", dir);
     struct statvfs vfs;
     if (statvfs(dir, &vfs) == 0) {
@@ -310,7 +310,7 @@ bool appimage_install(const char *work, const UcRelease *r, const char *pubkey_h
     }
     *progress = 0.85f;
     if (pubkey_hex && *pubkey_hex) {  // (a signature only when a release key is built in)
-        char *const sig_argv[] = {"curl", "-sS", "-L", "--fail", "--connect-timeout", "15", "--max-time", "45", "-A", "SuperWonders-Update",
+        char *const sig_argv[] = {"curl", "-sS", "-L", "--fail", "--connect-timeout", "15", "--max-time", "45", "-A", "SuperTreasure-Update",
                                   "-o", sigf, (char *)r->sig_url, NULL};
         int rc = run(sig_argv, NULL, 60, true, NULL, 0, 0, NULL, 0, 0);
         if (rc) {
@@ -329,7 +329,7 @@ bool appimage_install(const char *work, const UcRelease *r, const char *pubkey_h
         if (!sig_read || !signature_ok(hash, sig, pubkey_hex)) {
             remove(part);
             return fail(p, "bad_signature", "This update did not pass the security check",
-                        "The download is not signed by the SuperWonders team, so it was deleted and NOT installed. Do not look for "
+                        "The download is not signed by the SuperTreasure team, so it was deleted and NOT installed. Do not look for "
                         "this file elsewhere. Please report this on the project's GitHub page.");
         }
     }
@@ -408,6 +408,6 @@ void appimage_relaunch(UpdateProblem *p) {
     int e = errno;
     free(env);
     fail(p, "relaunch", "The new version is installed but could not be started",
-         "Reason: %s. Close this window and start SuperWonders again.", strerror(e));
+         "Reason: %s. Close this window and start SuperTreasure again.", strerror(e));
 }
 #endif

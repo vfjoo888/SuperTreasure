@@ -111,8 +111,8 @@ static void paths(void) {
     CHECK(!uc_path_safe("trailing."));
     CHECK(!uc_path_safe("trailing "));
     CHECK(!uc_path_safe("what?.exe"));
-    CHECK(!strcmp(uc_strip_top("SuperWonders/game-build/gamebuild.py"), "game-build/gamebuild.py"));
-    CHECK(!uc_strip_top("SuperWonders/"));
+    CHECK(!strcmp(uc_strip_top("SuperTreasure/game-build/gamebuild.py"), "game-build/gamebuild.py"));
+    CHECK(!uc_strip_top("SuperTreasure/"));
     CHECK(!uc_strip_top("Other/zig.exe"));
     CHECK(!uc_strip_top("savagewind.exe"));
 }
@@ -121,7 +121,7 @@ static void manifests(void) {
     UcManifest m;
     char why[120];
     static const char good[] =
-        "superwonders-update-manifest 1\r\nversion 0.5.1-alpha.5\n"
+        "supertreasure-update-manifest 1\r\nversion 0.5.1-alpha.5\n"
         "f " H64 " 12 savagewind.exe\nf " H64 " 0 zig/lib/empty file.txt\n";
     CHECK(uc_manifest_parse(good, &m, why, sizeof why));
     CHECK(m.count == 2);
@@ -136,17 +136,17 @@ static void manifests(void) {
     static const char *const bad[] = {
         "",
         "hello\n",
-        "superwonders-update-manifest 2\nversion 0.5.1\nf " H64 " 1 a\n",
-        "superwonders-update-manifest 1\nf " H64 " 1 a\n",
-        "superwonders-update-manifest 1\nversion nope\nf " H64 " 1 a\n",
-        "superwonders-update-manifest 1\nversion 0.5.1\n",
-        "superwonders-update-manifest 1\nversion 0.5.1\nf abc 1 a\n",
-        "superwonders-update-manifest 1\nversion 0.5.1\nf " H64 " x a\n",
-        "superwonders-update-manifest 1\nversion 0.5.1\nf " H64 " 1\n",
-        "superwonders-update-manifest 1\nversion 0.5.1\nf " H64 " 1 ../evil.exe\n",
-        "superwonders-update-manifest 1\nversion 0.5.1\nf " H64 " 1 C:/evil.exe\n",
-        "superwonders-update-manifest 1\nversion 0.5.1\nf " H64 " 1 a\nf " H64 " 1 A\n",
-        "superwonders-update-manifest 1\nversion 0.5.1\nwhat is this\n",
+        "supertreasure-update-manifest 2\nversion 0.5.1\nf " H64 " 1 a\n",
+        "supertreasure-update-manifest 1\nf " H64 " 1 a\n",
+        "supertreasure-update-manifest 1\nversion nope\nf " H64 " 1 a\n",
+        "supertreasure-update-manifest 1\nversion 0.5.1\n",
+        "supertreasure-update-manifest 1\nversion 0.5.1\nf abc 1 a\n",
+        "supertreasure-update-manifest 1\nversion 0.5.1\nf " H64 " x a\n",
+        "supertreasure-update-manifest 1\nversion 0.5.1\nf " H64 " 1\n",
+        "supertreasure-update-manifest 1\nversion 0.5.1\nf " H64 " 1 ../evil.exe\n",
+        "supertreasure-update-manifest 1\nversion 0.5.1\nf " H64 " 1 C:/evil.exe\n",
+        "supertreasure-update-manifest 1\nversion 0.5.1\nf " H64 " 1 a\nf " H64 " 1 A\n",
+        "supertreasure-update-manifest 1\nversion 0.5.1\nwhat is this\n",
     };
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
         why[0] = 0;
@@ -267,8 +267,8 @@ static void inside(void) {
 static void superwonders_rules(void) {
     UcRelease r;
     int skipped = -1;
-#define SWZ(v) ASSET("SuperWonders-v" v "-Windows-x64.zip", "https://example.test/" v ".zip", 1000)
-#define NODIGEST(v) "{\"name\":\"SuperWonders-v" v "-Windows-x64.zip\",\"browser_download_url\":\"https://example.test/n\",\"size\":5,\"digest\":null}"
+#define SWZ(v) ASSET("SuperTreasure-v" v "-Windows-x64.zip", "https://example.test/" v ".zip", 1000)
+#define NODIGEST(v) "{\"name\":\"SuperTreasure-v" v "-Windows-x64.zip\",\"browser_download_url\":\"https://example.test/n\",\"size\":5,\"digest\":null}"
     static const char unsigned_list[] = "[" RELEASE("v0.3.1", "false", SWZ("0.3.1")) "]";
     CHECK(uc_pick_release(unsigned_list, "0.3.0", "-Windows-x64.zip", false, &r, &skipped) == UC_PICK_UPDATE);
     CHECK(!strcmp(r.version, "0.3.1") && !r.sig_url[0] && skipped == 0);

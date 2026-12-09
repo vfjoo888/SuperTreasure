@@ -15,6 +15,7 @@
 #include <nx/gamelib.h>
 #include <nx/module.h>
 #include <nx/runtime.h>
+#include "discord_rpc.h"
 #include "overlay/overlay.h"
 #include "platform.h"
 
@@ -976,6 +977,7 @@ void install_cheat_hooks() {
 
 void game::after_init() {
     log("supertreasure: after_init");
+    discord::set_activity("In Game", "Captain Toad: Treasure Tracker");
     install_high_fps_hooks();
     install_ultrawide_hooks();
     install_cheat_hooks();

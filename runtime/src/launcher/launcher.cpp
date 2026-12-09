@@ -777,7 +777,7 @@ State::DlcScanResult scan_dlc_folder(const fs::path& root) {
     if (root.empty() || !fs::is_directory(root, ec)) return res;
     std::vector<std::pair<fs::path, int>> q{{root, 0}};
     size_t visited = 0;
-    for (size_t i = 0; i < q.size() && visited < 600; ++i) {
+    for (size_t i = 0; i < q.size() && visited < 2000; ++i) {
         const auto [cur, depth] = q[i];
         ++visited;
         const bool has_stage = fs::is_directory(cur / "StageData", ec);
@@ -785,11 +785,12 @@ State::DlcScanResult scan_dlc_folder(const fs::path& root) {
         const bool has_data_szs = fs::is_regular_file(cur / "data.szs", ec);
         if (has_stage && has_obj && res.special_episode_dir.empty()) {
             res.special_episode_dir = cur;
-        } else if (has_data_szs && !has_stage && res.shifty_shrine_dir.empty()) {
+        }
+        if (has_data_szs && res.shifty_shrine_dir.empty()) {
             res.shifty_shrine_dir = cur;
         }
         if (!res.special_episode_dir.empty() && !res.shifty_shrine_dir.empty()) break;
-        if (depth >= 3) continue;
+        if (depth >= 6) continue;
         for (auto it = fs::directory_iterator(cur, fs::directory_options::skip_permission_denied, ec);
              !ec && it != fs::directory_iterator(); it.increment(ec)) {
             std::error_code e2;
@@ -813,16 +814,21 @@ void install_dlcs_to_data_root(const State::DlcScanResult& r) {
     if (!r.any()) return;
     const fs::path aoc_root = u8(plat::data_root()) / "extract" / "aoc";
     std::error_code ec;
-    auto sync_one = [&](const fs::path& src, const char* slot) {
+    auto sync_one = [&](const fs::path& src, const char* slot, bool only_data_szs) {
         if (src.empty()) return;
         const fs::path dst = aoc_root / slot;
         fs::create_directories(dst, ec);
-        fs::copy(src, dst, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+        if (only_data_szs) {
+            fs::copy_file(src / "data.szs", dst / "data.szs", fs::copy_options::overwrite_existing, ec);
+        } else {
+            fs::copy(src, dst, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+        }
         if (!ec) log("launcher: installed DLC slot %s from %s", slot, str(src).c_str());
         else log("launcher: failed to install DLC slot %s (%s)", slot, ec.message().c_str());
     };
-    sync_one(r.special_episode_dir, "1");
-    sync_one(r.shifty_shrine_dir, "2");
+    sync_one(r.special_episode_dir, "1", false);
+    const bool merged = !r.special_episode_dir.empty() && r.shifty_shrine_dir == r.special_episode_dir;
+    sync_one(r.shifty_shrine_dir, "2", merged);
 }
 
 void refresh_input_versions() {

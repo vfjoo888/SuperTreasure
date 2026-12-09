@@ -275,7 +275,7 @@ def recomplauncher_json(version):
     lib_name = f"{GAME}_game.dll" if WIN else f"lib{GAME}_game.so"
     if WIN:
         prepare_program = ["game-build/python/python.exe"]
-        prepare_args = ["-u", "game-build/setup_game.py", "setup", "--exefs", "{input:game}/exefs",
+        prepare_args = ["-u", "{install}/game-build/setup_game.py", "setup", "--exefs", "{input:game}/exefs",
                         "--romfs", "{input:game}/romfs", "--data-root", "{install}/data"]
         start_program = [exe]
     else:

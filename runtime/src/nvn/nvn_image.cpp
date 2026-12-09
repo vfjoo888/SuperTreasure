@@ -207,7 +207,7 @@ GpuImage* image_of(uint64_t guest) {
     static const bool share = std::getenv("NX_NO_IMAGE_SHARE") == nullptr;  // bisecting
     // An R8 image widened for alpha-from-red keeps its own.
     static const bool old_rule = std::getenv("NX_SHARE_NO_POOL_SWIZZLE") != nullptr;  // bisecting
-    bool widened = t->format == 0x1 && t->pool_swizzle == 0x02010101u;
+    bool widened = t->format == 0x1 && t->pool_swizzle == 0x02010101u && t->stride != 0;
     if (share && t->memory && (old_rule ? t->pool_swizzle == 0 : !widened))
         if (auto it = g_live_images.find(key); it != g_live_images.end())
             if (auto shared = it->second.lock(); shared && shared->image && !shared->alpha_from_r &&
@@ -238,7 +238,7 @@ GpuImage* image_of(uint64_t guest) {
         img->format = VK_FORMAT_R16G16B16A16_SFLOAT;
     }
     img->pool = t->pool, img->pool_offset = t->offset, img->pool_size = t->storage_size;
-    if (t->format == 0x1 && t->pool_swizzle == 0x02010101u) {
+    if (t->format == 0x1 && t->pool_swizzle == 0x02010101u && t->stride != 0) {
         img->format = VK_FORMAT_R8G8B8A8_UNORM;
         img->alpha_from_r = true;
     }

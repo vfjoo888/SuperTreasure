@@ -63,11 +63,18 @@ const Font& font(uint32_t type) {
     candidates.push_back("C:/Windows/Fonts/arialuni.ttf");
     candidates.push_back("C:/Windows/Fonts/arial.ttf");
 #elif defined(__linux__)
-    // Common distribution fonts with wide coverage (Noto, Liberation: Arial's metrics, DejaVu).
+    // Common distribution fonts with wide coverage (Debian/Ubuntu, Arch/SteamOS, Fedora/RHEL).
     candidates.push_back("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf");
+    candidates.push_back("/usr/share/fonts/noto/NotoSans-Regular.ttf");
+    candidates.push_back("/usr/share/fonts/google-noto/NotoSans-Regular.ttf");
     candidates.push_back("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf");
+    candidates.push_back("/usr/share/fonts/liberation/LiberationSans-Regular.ttf");
+    candidates.push_back("/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf");
     candidates.push_back("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
+    candidates.push_back("/usr/share/fonts/TTF/DejaVuSans.ttf");
+    candidates.push_back("/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf");
 #endif
+    if (type != 5) candidates.push_back(root + "shared_5.ttf");
     std::vector<uint8_t> ttf;
     for (const auto& path : candidates) {
         ttf = read_file(path);

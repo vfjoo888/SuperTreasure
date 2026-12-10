@@ -748,8 +748,14 @@ bool upgrade_button_font(const std::string& out_path) {
     const std::string py = std::filesystem::is_regular_file(bundled_py, ec) ? bundled_py.string() : std::string("python3");
     std::string base;
     for (const char* cand : {"/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+                             "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+                             "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
                              "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-                             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"}) {
+                             "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+                             "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
+                             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                             "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                             "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"}) {
         if (std::filesystem::is_regular_file(cand, ec)) {
             base = cand;
             break;

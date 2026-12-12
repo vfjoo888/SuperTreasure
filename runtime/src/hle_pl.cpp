@@ -33,6 +33,15 @@ std::vector<uint8_t> read_file(const std::string& path) {
     std::vector<uint8_t> v;
     FILE* f = plat::fopen_utf8(path, "rb");
     if (!f) return v;
+    // The guest rasterizer expects a single TrueType face. A collection
+    // can crash it during grid fitting even when renamed to shared_N.ttf.
+    unsigned char header[12];
+    if (std::fread(header, 1, sizeof(header), f) != sizeof(header) ||
+        (std::memcmp(header, "\x00\x01\x00\x00", 4) && std::memcmp(header, "true", 4))) {
+        std::fclose(f);
+        log("pl: skipping unsupported shared font %s (expected standalone TrueType)", path.c_str());
+        return {};
+    }
     plat::fseek64(f, 0, SEEK_END);
     int64_t n = plat::ftell64(f);
     plat::fseek64(f, 0, SEEK_SET);

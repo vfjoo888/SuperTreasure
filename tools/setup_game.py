@@ -91,16 +91,23 @@ def system_font():
         fc_match = shutil.which("fc-match")
         if fc_match:
             try:
-                result = subprocess.run([fc_match, "--format=%{file}", "DejaVu Sans"],
+                result = subprocess.run([fc_match, "--sort", "--format=%{file}\n", "DejaVu Sans"],
                                         capture_output=True, text=True, timeout=5, check=False)
-                match = result.stdout.strip()
-                if result.returncode == 0 and match:
-                    paths.insert(0, match)
+                if result.returncode == 0:
+                    paths = result.stdout.splitlines() + paths
             except (OSError, subprocess.TimeoutExpired):
                 pass
+    # Fontconfig can return collections or CFF fonts before a usable TTF.
     for p in paths:
-        if os.path.isfile(p):
-            return p
+        if not p.lower().endswith(".ttf") or not os.path.isfile(p):
+            continue
+        try:
+            with open(p, "rb") as font:
+                header = font.read(12)
+            if len(header) == 12 and header[:4] in (b"\x00\x01\x00\x00", b"true"):
+                return p
+        except OSError:
+            continue
     return None
 
 

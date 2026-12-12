@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  SuperTreasure was created by <a href="https://github.com/vfjoo888">vfjoo888</a>, who also implemented the <a href="games/supertreasure/game.cpp">high-FPS interpolation for Captain Toad</a>.<br>
   Based on <a href="https://github.com/vfjoo888/SuperWonders">SuperWonders</a>, <a href="https://github.com/vfjoo888/Super3D">Super3D</a>, and <a href="https://github.com/valentderah/totk-pc-recomp">totk-pc-recomp</a>.
 </p>
 

@@ -38,6 +38,7 @@ using linux_host::g_window;
 
 std::mutex g_pad_lock;
 PadState g_pad;
+TouchPoint g_touch;
 std::array<PadState, 4> g_players{};
 std::array<bool, 4> g_connected{true, false, false, false};
 std::atomic<bool> g_keyboard_separate{false};
@@ -254,6 +255,12 @@ void rumble_player(unsigned player, float low, float high) {
 }
 void rumble_player_hd(unsigned, const float*, const float*) {}  // no Switch 2 Bluetooth driver here
 void rumble(float low, float high) { rumble_player(0, low, high); }
+
+bool read_touch(TouchPoint& out) {
+    std::lock_guard lk(g_pad_lock);
+    out = g_touch;
+    return out.down;
+}
 
 void read_pad(PadState& p) {
     {
@@ -722,8 +729,23 @@ void sample_input() {
     }
     for (size_t i = 0; i < 4; ++i)
         if (player_slots[i] >= 0 && player_slots[i] < 4) sixaxis[i] = physical_sixaxis[size_t(player_slots[i])];
+    // Sample SDL on the main thread. SDL mouse and touch-emulated mouse
+    // coordinates use window units, even with high pixel density.
+    TouchPoint touch{};
+    if (g_window && SDL_GetMouseFocus() == g_window && g_window_focused.load(std::memory_order_relaxed) &&
+        !overlay::is_open() && !overlay::wants_mouse() && !SDL_GetWindowRelativeMouseMode(g_window)) {
+        float x, y;
+        int w, h;
+        if ((SDL_GetMouseState(&x, &y) & SDL_BUTTON_LMASK) &&
+            SDL_GetWindowSize(g_window, &w, &h) && w > 0 && h > 0) {
+            touch.down = true;
+            touch.x = std::clamp(int(x * 1280 / w), 0, 1279);
+            touch.y = std::clamp(int(y * 720 / h), 0, 719);
+        }
+    }
     p = players[0];
     std::lock_guard lk(g_pad_lock);
+    g_touch = touch;
     g_pad = p;
     players[0] = p;
     g_players = players;

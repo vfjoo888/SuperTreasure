@@ -26,6 +26,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "overlay/overlay.h"
 #include "overlay/settings.h"
 #include "platform.h"
+#include "right_stick.h"
 #include "platform_linux.h"
 #include "svc_am.h"
 
@@ -632,7 +633,6 @@ void sample_input() {
         for (size_t a = 0; a < overlay::kControlCount; ++a)
             if (down[std::clamp(g_pad_binding[slot][a].load(), 0, int(overlay::kControlCount) - 1)]) q.buttons |= kActionBits[a];
         const int dz_l = (std::clamp(g_pad_left_deadzone[slot].load(std::memory_order_relaxed), 0, 34) * kStickMax) / 100;
-        const int dz_r = (std::clamp(g_pad_right_deadzone[slot].load(std::memory_order_relaxed), 0, 34) * kStickMax) / 100;
         auto axis = [&](SDL_GamepadAxis a, bool invert, int dz) {
             const int raw = SDL_GetGamepadAxis(pad, a);
             const int av = std::min(std::abs(raw), kStickMax);
@@ -643,8 +643,9 @@ void sample_input() {
         };
         q.lx = axis(SDL_GAMEPAD_AXIS_LEFTX, false, dz_l);
         q.ly = axis(SDL_GAMEPAD_AXIS_LEFTY, true, dz_l);  // SDL: down is positive; Horizon: up is positive
-        q.rx = axis(SDL_GAMEPAD_AXIS_RIGHTX, false, dz_r);
-        q.ry = axis(SDL_GAMEPAD_AXIS_RIGHTY, true, dz_r);
+        map_right_stick(q, SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX),
+                        -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY),
+                        g_pad_right_deadzone[slot].load(std::memory_order_relaxed));
         constexpr float kInvTwoPi = 0.15915494309f;
         constexpr float kInvG = 1.0f / 9.80665f;
         SixAxisState& sa = physical_sixaxis[slot];

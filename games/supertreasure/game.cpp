@@ -675,6 +675,28 @@ bool install_hook(const LoadedModule* lm, uint64_t off, Fn hook, Fn& orig) {
     return true;
 }
 
+// TouchRotateGuide::control, game version 1.4.2.
+constexpr uint64_t kOffTouchRotateControl = 0xe5fb0;
+Fn g_orig_touch_rotate_control = nullptr;
+
+void hook_touch_rotate_control(CPU& c) {
+    const uint64_t guide = c.x[0];
+    const auto buttons = hid_buttons();
+    constexpr auto directions = plat::kStickRLeft | plat::kStickRRight | plat::kStickRUp | plat::kStickRDown;
+    constexpr int32_t accelerometer = 3, right_stick = 1;
+    // Motion can claim the gesture before the stick leaves center. Transfer
+    // only that gesture and let the game compute the angle and rumble.
+    if (valid_ptr(guide) && (buttons & plat::kZR) && (buttons & directions) &&
+        ld<int32_t>(guide + 0x184) == accelerometer) {
+        st<int32_t>(guide + 0x184, right_stick);
+        st<int32_t>(guide + 0x15c, 0);   // start a fresh point history
+        st<float>(guide + 0x13c, 0.f);   // discard motion velocity
+        st<uint8_t>(guide + 0x164, 0);   // previous accelerometer angle valid
+        st<uint8_t>(guide + 0x165, 0);   // motion gesture active
+    }
+    g_orig_touch_rotate_control(c);
+}
+
 void install_high_fps_hooks() {
     const ModuleInfo* main_info = game_lib().main;
     if (!main_info) return;
@@ -978,6 +1000,11 @@ void install_cheat_hooks() {
 void game::after_init() {
     log("supertreasure: after_init");
     discord::set_activity("In Game", "Captain Toad: Treasure Tracker");
+    if (const auto* main = game_lib().main) {
+        if (!install_hook(module_at(main->base), kOffTouchRotateControl, hook_touch_rotate_control,
+                          g_orig_touch_rotate_control))
+            log("supertreasure: failed to install rotation input hook");
+    }
     install_high_fps_hooks();
     install_ultrawide_hooks();
     install_cheat_hooks();

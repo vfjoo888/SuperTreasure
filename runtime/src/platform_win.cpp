@@ -53,6 +53,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "dualsense_haptics.h"
 #include "switch2/switch2.h"
 #include "platform.h"
+#include "right_stick.h"
 
 namespace nx {
 HWND g_window = nullptr;
@@ -2029,7 +2030,7 @@ static void add_full(ControllerInput& c, const RawPad& r, size_t slot) {
     c.down[PcLeft] = r.b[SDL_GAMEPAD_BUTTON_DPAD_LEFT], c.down[PcUp] = r.b[SDL_GAMEPAD_BUTTON_DPAD_UP];
     c.down[PcRight] = r.b[SDL_GAMEPAD_BUTTON_DPAD_RIGHT], c.down[PcDown] = r.b[SDL_GAMEPAD_BUTTON_DPAD_DOWN];
     c.lx = stick_value(r.a[SDL_GAMEPAD_AXIS_LEFTX], slot, false), c.ly = -stick_value(r.a[SDL_GAMEPAD_AXIS_LEFTY], slot, false);
-    c.rx = stick_value(r.a[SDL_GAMEPAD_AXIS_RIGHTX], slot, true), c.ry = -stick_value(r.a[SDL_GAMEPAD_AXIS_RIGHTY], slot, true);
+    c.rx = r.a[SDL_GAMEPAD_AXIS_RIGHTX], c.ry = -r.a[SDL_GAMEPAD_AXIS_RIGHTY];
 }
 // An upright Joy-Con: its half of a full controller
 static void add_upright(ControllerInput& c, const RawPad& r, JoyCon side, size_t slot) {
@@ -2046,7 +2047,7 @@ static void add_upright(ControllerInput& c, const RawPad& r, JoyCon side, size_t
         c.down[PcShoulderR] = r.b[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER];
         c.down[PcTriggerR] = trigger_down(r.a[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER]);
         c.down[PcStart] = r.b[SDL_GAMEPAD_BUTTON_START], c.down[PcStickR] = r.b[SDL_GAMEPAD_BUTTON_RIGHT_STICK];
-        c.rx = stick_value(r.a[SDL_GAMEPAD_AXIS_RIGHTX], slot, true), c.ry = -stick_value(r.a[SDL_GAMEPAD_AXIS_RIGHTY], slot, true);
+        c.rx = r.a[SDL_GAMEPAD_AXIS_RIGHTX], c.ry = -r.a[SDL_GAMEPAD_AXIS_RIGHTY];
     }
 }
 // A Joy-Con held sideways (rail up, SL on the left): a small full controller, as a Switch plays it. The left one is
@@ -2155,7 +2156,7 @@ static void apply_controller_input(size_t slot, const ControllerInput& in, PadSt
         if (bind >= 0 && bind < int(kPcControlCount) && in.down[bind]) out.buttons |= kPadActionBits[action];
     }
     out.lx = in.lx, out.ly = in.ly;
-    out.rx = in.rx, out.ry = in.ry;
+    map_right_stick(out, in.rx, in.ry, g_pad_right_deadzone[slot].load(std::memory_order_relaxed));
 }
 
 static std::array<int, 4> g_xinput_slot_user{{-1, -1, -1, -1}};  // under g_gamepad_lock
@@ -2182,8 +2183,8 @@ static bool read_xinput_controller(DWORD user, size_t slot, ControllerInput& c) 
     c.down[PcDown] = (w & XINPUT_GAMEPAD_DPAD_DOWN) != 0;
     c.lx = stick_value(xs.Gamepad.sThumbLX, slot, false);
     c.ly = stick_value(xs.Gamepad.sThumbLY, slot, false);
-    c.rx = stick_value(xs.Gamepad.sThumbRX, slot, true);
-    c.ry = stick_value(xs.Gamepad.sThumbRY, slot, true);
+    c.rx = xs.Gamepad.sThumbRX;
+    c.ry = xs.Gamepad.sThumbRY;
     return true;
 }
 

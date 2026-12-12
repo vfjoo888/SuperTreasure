@@ -541,9 +541,11 @@ const ProgramLayout& program_layout(const std::vector<const ShaderInfo*>& stages
             vb.stageFlags |= stage_bit(s->stage);
         }
     ProgramLayout pl;
-    // On by default on Android, AMD, and Intel (NX_DYNAMIC_UBO=0/1 overrides): on macOS (MoltenVK) every frame came
-    // out black and the GPU hung a few thousand frames in (2026-10-01), and on NVIDIA RTX 50-series (Blackwell)
-    // dynamic UBOs trigger a deterministic GPU hang / TDR during Bowser's intro explosion cutscene (vfjoo888/SuperWonders#160).
+    // On by default on Android and AMD (NX_DYNAMIC_UBO=0/1 overrides): on macOS (MoltenVK) every frame came out
+    // black and the GPU hung a few thousand frames in (2026-10-01), on NVIDIA RTX 50-series (Blackwell) dynamic
+    // UBOs trigger a deterministic GPU hang / TDR during Bowser's intro explosion cutscene (vfjoo888/SuperWonders#160),
+    // and on Intel GPUs (e.g. Iris Xe) dynamic UBOs with pipelined submits cause frame-skipping (jumping back and
+    // forth between current and previous frames).
     static const uint32_t max_dynamic = [] {
         const char* e = std::getenv("NX_DYNAMIC_UBO");
         if (e && e[0] == '0') return 0u;
@@ -553,7 +555,7 @@ const ProgramLayout& program_layout(const std::vector<const ShaderInfo*>& stages
 #if defined(__APPLE__)
         if (!explicit_on) return 0u;
 #elif !defined(__ANDROID__)
-        if (!explicit_on && p.vendorID == 0x10de) return 0u;
+        if (!explicit_on && (p.vendorID == 0x10de || p.vendorID == 0x8086)) return 0u;
 #endif
         log("nvn/vk: uniform buffers bound with dynamic offsets (up to %u per layout)",
             p.limits.maxDescriptorSetUniformBuffersDynamic);

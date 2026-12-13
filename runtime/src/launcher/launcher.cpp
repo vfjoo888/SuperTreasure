@@ -230,7 +230,6 @@ Kit find_kit() {
 enum class Ready { Yes, NotSetUp, Rebuild };
 struct Status {
     Ready ready = Ready::NotSetUp;
-    bool kit_outdated = false;
     std::string installed_version;
     std::string why;
 };
@@ -246,14 +245,15 @@ Status check_status(const Kit& kit) {
     }
     const std::string built = read_line(d / "game" / "build-id.txt", "kit");
     const std::string local_lib = str(d / "game" / NX_GAMELIB_FILE);
-    if (!kit.id.empty() && !built.empty() && built != kit.id && game_lib_path() == local_lib) {
-        std::string abi_why;
-        if (!probe_game_lib(local_lib, abi_why)) {
-            s.ready = Ready::Rebuild;
-            s.why = abi_why.empty() ? "This version of SuperTreasure requires rebuilding the game code." : abi_why;
-            return s;
-        }
-        s.kit_outdated = true;
+    // The old generated code calls DrcAssistDirector directly. It still binds
+    // successfully, but bypasses the R3 hooks until rebuilt with the new emitter.
+    // Match gamebuild.py's kit check, including libraries without a stamp.
+    std::error_code ec;
+    if (!kit.id.empty() && built != kit.id &&
+        fs::equivalent(u8(game_lib_path()), u8(local_lib), ec)) {
+        s.ready = Ready::Rebuild;
+        s.why = "Game code is out of date. Rebuild it in the launcher to enable the current controller hooks.";
+        return s;
     }
     s.ready = Ready::Yes;
     return s;

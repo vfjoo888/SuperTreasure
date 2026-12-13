@@ -245,6 +245,7 @@ def pack_kit(kit, a):
     if WIN:
         if not a.toolchain or not a.python:
             raise SystemExit("Windows: --toolchain (llvm-mingw) and --python (a CPython install) are needed")
+        copy(os.path.join(REPO, "tools", "check_game_dll.py"), os.path.join(kit, "check_game_dll.py"))
         pack_toolchain(a.toolchain, os.path.join(kit, "toolchain"))
         site = a.site_packages or next(p for p in sys.path if p.endswith("site-packages"))
         pack_python(a.python, site, os.path.join(kit, "python"))

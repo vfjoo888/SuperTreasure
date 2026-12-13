@@ -90,7 +90,12 @@ NxGameLibBind open_library(const std::string& path, std::string& why, LibHandle*
     // Its own dependencies (libc++.dll, libunwind.dll) come from the program's folder, which Windows searches first.
     HMODULE m = LoadLibraryW(w.c_str());
     if (!m) {
-        why = "Windows could not load it (error " + std::to_string(GetLastError()) + ")";
+        const DWORD error = GetLastError();
+        why = "Windows could not load it (error " + std::to_string(error) + ")";
+        if (error == ERROR_MOD_NOT_FOUND) {
+            why += ". The game DLL was found, but a required module may be missing. "
+                   "From the install folder run game-build\\python\\python.exe -I game-build\\check_game_dll.py";
+        }
         return nullptr;
     }
     auto bind = reinterpret_cast<NxGameLibBind>(reinterpret_cast<void*>(GetProcAddress(m, NX_GAMELIB_BIND_NAME)));

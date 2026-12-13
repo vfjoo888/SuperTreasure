@@ -1089,6 +1089,49 @@ void hook_player_life_damage(CPU& c) {
     if (g_orig_player_life_damage) g_orig_player_life_damage(c);
 }
 
+// The native bonus book only has unlock rules for its original 24 pages.
+// Recognise the importer by all four entries before opening any new courses.
+Fn g_bonus_open = nullptr, g_stage_info = nullptr, g_course_open = nullptr, g_course_unlock = nullptr;
+
+void open_bonus_pages(CPU& c, uint64_t holder) {
+    if (!valid_ptr(holder)) return;
+    const auto stages = ld<uint64_t>(holder + 0x18);
+    if (!valid_ptr(stages)) return;
+    static constexpr const char* names[] = {
+        "EnterCatMarioStage", "SideWaveDesertStage", "ShadowTunnelStage", "RouteDokanTourStage"
+    };
+    CPU tmp = c;
+    for (int i = 0; i < 4; ++i) {
+        tmp.x[0] = stages;
+        tmp.x[1] = 149 + i;
+        g_stage_info(tmp);
+        const auto info = tmp.x[0];
+        if (!valid_ptr(info) || ld<int>(info) != 4 || ld<int>(info+4) != 25+i ||
+            ld<int>(info+12) != 22+i) return;
+        const auto name = ld<uint64_t>(info+0x28);
+        if (!valid_ptr(name) || std::strcmp(reinterpret_cast<const char*>(name), names[i])) return;
+    }
+    for (int id = 149; id <= 152; ++id) {
+        for (auto action : {g_course_open, g_course_unlock}) {
+            tmp.x[0] = holder;
+            tmp.x[1] = id;
+            action(tmp);
+        }
+    }
+    log("supertreasure: Wii U bonus pages 22-25 available");
+}
+
+void hook_book_init(CPU& c) {
+    if (valid_ptr(c.x[1])) {
+        const auto holder = ld<uint64_t>(c.x[1] + 0x10);
+        if (valid_ptr(holder)) {
+            const auto file = ld<uint64_t>(holder + 0x10);
+            if (valid_ptr(file) && ld<int>(file + 0x24) == 4) open_bonus_pages(c, holder);
+        }
+    }
+    g_bonus_open(c);
+}
+
 void install_cheat_hooks() {
     const ModuleInfo* main_info = game_lib().main;
     if (!main_info) return;
@@ -1099,6 +1142,16 @@ void install_cheat_hooks() {
         if (!addr || addr < main_info->base) return false;
         return install_hook(lm, addr - main_info->base, hook, orig);
     };
+    auto lookup = [&](const char* sym) -> Fn {
+        const auto addr = find_symbol(sym);
+        if (addr < main_info->base || addr - main_info->base >= lm->info->text_size) return nullptr;
+        return lm->table[(addr - main_info->base) / 4];
+    };
+    g_stage_info = lookup("_ZNK15StageListHolder21findStageDatabaseInfoEi");
+    g_course_open = lookup("_ZN18CourseInfoFunction7setOpenE20GameDataHolderWriteri");
+    g_course_unlock = lookup("_ZN18CourseInfoFunction9setUnlockE20GameDataHolderWriteri");
+    if (g_stage_info && g_course_open && g_course_unlock)
+        hook_sym("_ZN17CourseSelectScene4initERKN2al13SceneInitInfoE", hook_book_init, g_bonus_open);
     const bool l1 = hook_sym("_ZNK12GameDataFile13getPlayerLifeEv", &hook_get_player_life, g_orig_get_player_life);
     const bool l2 = hook_sym("_ZN12GameDataFile13addPlayerLifeEi", &hook_add_player_life, g_orig_add_player_life);
     const bool l3 = hook_sym("_ZN12GameDataFile14initPlayerLifeEi", &hook_init_player_life, g_orig_init_player_life);

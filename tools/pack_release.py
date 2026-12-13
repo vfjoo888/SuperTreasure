@@ -151,7 +151,44 @@ def pack_python(src, site, dst):
                      ignore=shutil.ignore_patterns("__pycache__"))
 
 
+def pack_wiiu(kit):
+    # Only managed converter binaries and scripts. Never include a dump or generated levels.
+    tools = os.path.join(REPO, "tools")
+    rid = "win-x64" if WIN else "linux-x64"
+    converter = os.environ.get("SUPERTREASURE_WIIU_CONVERTER", os.path.join(REPO, "build", "wiiu-converter", rid))
+    native = ("Converter.exe", "hostfxr.dll", "hostpolicy.dll", "coreclr.dll") if WIN else (
+        "Converter", "libhostfxr.so", "libhostpolicy.so", "libcoreclr.so")
+    manifest = os.path.join(converter, "Converter.deps.json")
+    if not os.path.isfile(manifest):
+        raise SystemExit(f"Prepare the {rid} Wii U converter first. See tools/wiiu_bfres/README.md.")
+    with open(manifest, encoding="utf-8") as f:
+        deps = json.load(f)
+    target = deps["runtimeTarget"]["name"]
+    if not target.endswith("/" + rid):
+        raise SystemExit(f"Wii U converter target {target} does not match {rid}")
+    files = set(native) | {"Converter.deps.json", "Converter.runtimeconfig.json",
+                           "LICENSE.txt", "BfresLibrary-LICENSE.txt", "ThirdPartyNotices.txt"}
+    for library in deps["targets"][target].values():
+        for kind in ("runtime", "native"):
+            files.update(os.path.basename(path) for path in library.get(kind, {}))
+    dest = os.path.join(kit, "tools", "wiiu-converter")
+    for name in sorted(files):
+        src = os.path.join(converter, name)
+        if not os.path.isfile(src) or os.path.islink(src):
+            raise SystemExit(f"Missing Wii U converter dependency {src}")
+        copy(src, os.path.join(dest, name))
+    sanitize_embedded_pdb_paths(dest)
+    if not WIN:
+        os.chmod(os.path.join(dest, "Converter"), 0o755)
+    for name in ("import_wiiu.py", "byml_utf8.py", "wiiu_stages.py"):
+        copy(os.path.join(tools, name), os.path.join(kit, "tools", name))
+    for name in ("convert", "preview", "tunnel", "book", "music"):
+        path = os.path.join("wiiu_bfres", name + ".py")
+        copy(os.path.join(tools, path), os.path.join(kit, "tools", path))
+
+
 def pack_kit(kit, a):
+    pack_wiiu(kit)
     py = sys.executable
     copy(os.path.join(REPO, "tools", "gamebuild.py"), os.path.join(kit, "gamebuild.py"))
     copy(os.path.join(REPO, "tools", "setup_game.py"), os.path.join(kit, "setup_game.py"))
@@ -497,7 +534,7 @@ TLDS = (b"com|org|net|edu|gov|mil|int|io|me|dev|app|co|info|biz|xyz|tech|online|
         b"ch|at|se|no|fi|dk|pl|cz|pt|ie|ru|ua|jp|cn|kr|tw|hk|in|au|nz|ca|us|br|mx|ar|cl|eu|is|gg|tv|me|ai|so|to|ly|im")
 EMAIL = re.compile(rb"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.(?:" + TLDS +
                    rb")(?![A-Za-z0-9])", re.I)
-THIRD_PARTY = ("game-build/python/", "game-build/toolchain/", "game-build/translator/")
+THIRD_PARTY = ("game-build/tools/wiiu-converter/", "game-build/python/", "game-build/toolchain/", "game-build/translator/")
 # Personal strings to refuse anywhere in a release, one per line ('#' comments): the packer's own names, mail,
 # folders. Local and untracked (.gitignore), so nothing personal is ever written in the code.
 EXTRA = os.path.join(REPO, "tools", "privacy-extra.txt")

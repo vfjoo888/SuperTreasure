@@ -3,6 +3,11 @@
 How a release is packed, what SuperWonders Update checks before it installs one, and how a repository owner signs
 releases. Nothing here publishes anything: packing makes files, and putting them on GitHub is the owner's step.
 
+## Prepare the Wii U importer
+
+Before packaging SuperTreasure, [publish the self-contained converter](../tools/wiiu_bfres/README.md)
+for the target platform. Only build machines need the .NET SDK.
+
 ## What a release is
 
 The program ships ready made; the game is set up on the player's PC from their own files (the launcher runs

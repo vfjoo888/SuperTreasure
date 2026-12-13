@@ -689,6 +689,30 @@ const DlcUiText kDlcUiText[13] = {
 
 const DlcUiText& dlc_lt() { return kDlcUiText[std::clamp(overlay::menu_language(), 0, 12)]; }
 
+struct WiiUText { const char *folder, *install, *help; };
+const WiiUText& wiiu_text() {
+    static constexpr WiiUText texts[] = {
+        {"Wii U folder", "Import 4 courses", "Select the extracted Wii U game or its content folder. Saves are backed up before import. Keep Wii U enabled for new saves."},
+        {"Cartella Wii U", "Importa 4 livelli", "Scegli il gioco Wii U estratto o la cartella content. Prima dell’importazione viene creata una copia dei salvataggi. Mantieni Wii U attivo per i nuovi salvataggi."},
+        {"Wii U-Ordner", "4 Level importieren", "Entpacktes Wii U-Spiel oder content wählen. Spielstände werden gesichert. Für neue Spielstände Wii U aktiviert lassen."},
+        {"Dossier Wii U", "Importer 4 niveaux", "Choisissez le jeu Wii U extrait ou son dossier content. Une sauvegarde de sécurité sera créée. Gardez Wii U actif pour les nouvelles sauvegardes."},
+        {"Carpeta Wii U", "Importar 4 niveles", "Elige el juego Wii U extraído o la carpeta content. Se hará una copia de las partidas. Mantén Wii U activo para las nuevas partidas."},
+        {"Wii U 폴더", "코스 4개 가져오기", "압축을 푼 Wii U 게임 또는 content 폴더를 선택하세요. 저장 데이터가 백업됩니다. 새 저장 데이터를 위해 Wii U를 켜 두세요."},
+        {"Wii U フォルダー", "4コースを追加", "展開したWii Uゲームまたはcontentを選択。セーブデータをバックアップします。追加後はWii Uを有効にしてください。"},
+        {"مجلد Wii U", "استيراد 4 مراحل", "اختر اللعبة المستخرجة أو مجلد content. سيتم نسخ ملفات الحفظ احتياطيًا. أبقِ Wii U مفعّلًا للحفظ الجديد."},
+        {"Папка Wii U", "Импорт 4 уровней", "Выберите распакованную игру Wii U или папку content. Будет создана копия сохранений. Для новых сохранений оставьте Wii U включённой."},
+        {"Wii U klasörü", "4 bölüm ekle", "Çıkarılmış Wii U oyununu veya content klasörünü seçin. Kayıtlar yedeklenir. Yeni kayıtlar için Wii U açık kalsın."},
+        {"Wii U-map", "4 levels importeren", "Kies het uitgepakte Wii U-spel of de map content. Je opgeslagen spellen worden gekopieerd. Laat Wii U aan voor nieuwe opslaggegevens."},
+        {"Wii U 文件夹", "导入 4 个关卡", "选择解压后的 Wii U 游戏或 content 文件夹。导入前将备份存档。请为新存档保持 Wii U 启用。"},
+        {"Wii U 資料夾", "匯入 4 個關卡", "選擇解壓縮後的 Wii U 遊戲或 content 資料夾。匯入前將備份存檔。請為新存檔保持 Wii U 啟用。"},
+    };
+    return texts[std::clamp(overlay::menu_language(), 0, 12)];
+}
+
+bool wiiu_installed() {
+    return file(u8(plat::data_root()) / "mods/WiiU/supertreasure-wiiu-v1.txt");
+}
+
 struct State {
     Kit kit;
     Config config;
@@ -698,6 +722,8 @@ struct State {
     std::atomic<bool> play{false}, quit{false};
     bool config_mode = false;
     Job job;
+    std::string wiiu_dir, picked_wiiu;
+    bool wiiu_job = false;
     std::mutex pick_lock;
     std::string picked_exefs, picked_romfs, picked_output, picked_dlc;  // from the folder picker's thread
     ExefsInfo exefs_info;
@@ -956,7 +982,7 @@ void progress_card(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
     const float tfs = 42 * k, sfs = 25 * k;
     dl->AddRectFilled(p0, p1, th.card, 14 * k);
     dl->AddRect(p0, p1, ui::fade(IM_COL32(255, 255, 255, 22)), 14 * k, 0, std::max(1.0f, k));
-    const char* title = "Setting up your game";
+    const char* title = g->wiiu_job ? wiiu_text().install : "Setting up your game";
     const ImVec2 ts = tf->CalcTextSizeA(tfs, FLT_MAX, 0, title);
     dl->AddText(tf, tfs, {(p0.x + p1.x - ts.x) * 0.5f, p0.y + 40 * k}, th.text, title);
     const ImVec2 ba(p0.x + 48 * k, p0.y + 40 * k + ts.y + 28 * k), bb(p1.x - 48 * k, ba.y + 18 * k);
@@ -1110,6 +1136,7 @@ void browse_open(int which) {
     const std::string& now = which == 1   ? g->config.exefs
                              : which == 2 ? g->config.romfs
                              : which == 4 ? g->config.dlc
+                             : which == 5 ? g->wiiu_dir
                                           : plat::data_root();
     const std::string& sibling = which == 1 ? g->config.romfs : which == 2 ? g->config.exefs : std::string{};
     std::error_code ec;
@@ -1121,7 +1148,7 @@ void browse_open(int which) {
     g->browse = which, g->browse_dir = start, g->browse_listed = "\x01", g->browse_inspected = "\x01";
     rows::focus_first();
     log("launcher: folder browser for the %s, from %s",
-        which == 1 ? "ExeFS" : which == 2 ? "RomFS" : which == 4 ? "DLCs" : "Output", start.c_str());
+        which == 1 ? "ExeFS" : which == 2 ? "RomFS" : which == 4 ? "DLCs" : which == 5 ? "Wii U" : "Output", start.c_str());
 }
 
 void browse_close() {
@@ -1169,6 +1196,7 @@ void page_browse() {
     const bool romfs = mode == 2;
     const bool output = mode == 3;
     const bool dlc = mode == 4;
+    const bool wiiu = mode == 5;
     const std::string& dir = g->browse_dir;
     const std::string resolved_dir = exefs ? resolve_exefs_dir(dir) : romfs ? resolve_romfs_dir(dir) : dir;
     if (g->browse_inspected != dir) {
@@ -1181,6 +1209,7 @@ void page_browse() {
     rows::begin("##browse", ImGui::GetContentRegionAvail().y);
     rows::section(exefs    ? lt(LtChooseExeFS)
                   : romfs  ? lt(LtChooseRomFS)
+                  : wiiu   ? wiiu_text().folder
                   : dlc    ? dlc_lt().choose_title
                            : lt(LtChooseOutput));
     std::error_code ec;
@@ -1190,7 +1219,9 @@ void page_browse() {
                             : (!dir.empty() && fs::is_directory(u8(dir), ec));
     const std::string where = dir.empty() ? std::string("This PC") : fit_path(dir, lt(LtUseFolder));
     std::string use_desc;
-    if (!ok) {
+    if (wiiu) {
+        use_desc = wiiu_text().help;
+    } else if (!ok) {
         use_desc = exefs   ? "Not an ExeFS folder: no main and sdk found (even in subfolders)."
                    : romfs ? "Not a RomFS folder: no ShaderData/StageData found (even in subfolders)."
                            : "Choose an existing folder (or open a drive first).";
@@ -1219,7 +1250,8 @@ void page_browse() {
     if (!dir.empty()) use_desc += "\n\n" + dir;
     if (!ok) rows::disable_next();
     if (rows::action(lt(LtUseFolder), where.c_str(), use_desc.c_str(), true, ok)) {
-        if (output) {
+        if (wiiu) g->wiiu_dir = dir;
+        else if (output) {
             apply_output_folder(dir);
         } else if (dlc) {
             g->config.dlc = dir;
@@ -1260,6 +1292,7 @@ void page_browse() {
                      true)) {
         const char* title = exefs   ? "Your ExeFS folder (main, sdk)"
                             : romfs ? "Your RomFS folder"
+                            : wiiu  ? wiiu_text().folder
                             : dlc   ? "Your DLCs folder"
                                     : "Choose the output data folder";
         plat::pick_folder(title, dir, [mode](std::string p) {
@@ -1267,6 +1300,7 @@ void page_browse() {
             if (mode == 1) g->picked_exefs = std::move(p);
             else if (mode == 2) g->picked_romfs = std::move(p);
             else if (mode == 4) g->picked_dlc = std::move(p);
+            else if (mode == 5) g->picked_wiiu = std::move(p);
             else g->picked_output = std::move(p);
         });
     }
@@ -1649,8 +1683,23 @@ void page_files() {
     rows::choice(lt(LtRomFSFolder), &g->config.romfs_copy, modes, 2, 1, ft.storage_desc_w);
     ImGui::PopID();
 
-    rows::section(lt(LtSetUp));
     const bool ready = g->status.ready == Ready::Yes;
+    const auto& wu = wiiu_text();
+    rows::section("Wii U · Bonus");
+    const auto selected = g->wiiu_dir.empty() ? lt(LtChoose) : fit_path(g->wiiu_dir, wu.folder);
+    if (rows::action(wu.folder, selected.c_str(), wu.help, true)) browse_open(5);
+    const auto root = u8(g->kit.script).parent_path();
+    auto script = root / "tools/import_wiiu.py";
+    if (!file(script)) script = root / "import_wiiu.py";
+    const bool available = !g->kit.script.empty() && !g->kit.python.empty() && file(script);
+    const bool installed = wiiu_installed();
+    if (!ready || !available || g->wiiu_dir.empty() || installed) rows::disable_next();
+    if (rows::action(wu.install, installed ? lt(LtFilesReady) : !ready ? lt(LtSetUpFirst) : "",
+                     available ? wu.help : "Missing Wii U import tools.", true, installed)) {
+        g->wiiu_job = true;
+        g->job.start({g->kit.python, "-u", str(script), "--data-root", plat::data_root(), "--dump", g->wiiu_dir});
+    }
+    rows::section(lt(LtSetUp));
     if (ready && rows::action(lt(LtPlay), lt(LtStart), ft.start_no_recomp, true, true))
         g->play = true;
     const bool pair_ok = g->pair_info.state == PairState::Compatible;
@@ -2473,6 +2522,10 @@ void page_mods() {
     if (g->mods.empty())
         rows::action(mt.no_mods, "", mt.no_mods_desc, true);
     for (Mod& m : g->mods) {
+        if (m.name == "WiiU" && m.on && wiiu_installed()) {
+            rows::action("Wii U · Bonus", lt(LtFilesReady), wiiu_text().help, true, true);
+            continue;
+        }
         bool on = m.on;
         if (rows::toggle(m.name.c_str(), &on, true, mt.mod_desc) &&
             set_mod(m, on))
@@ -2768,6 +2821,11 @@ void screen(float w, float h) {
             picked_romfs = std::move(g->picked_romfs);
             picked_output = std::move(g->picked_output);
             picked_dlc = std::move(g->picked_dlc);
+            if (!g->picked_wiiu.empty()) {
+                g->wiiu_dir.swap(g->picked_wiiu);
+                g->picked_wiiu.clear();
+                browse_close();
+            }
             g->picked_exefs.clear(), g->picked_romfs.clear(), g->picked_output.clear(), g->picked_dlc.clear();
         }
         if (!picked_exefs.empty() || !picked_romfs.empty() || !picked_output.empty() || !picked_dlc.empty())
@@ -2786,7 +2844,15 @@ void screen(float w, float h) {
         }
     }
     static bool was_running = false;
-    if (was_running && !g->job.running) {  // a setup finished
+    if (g->wiiu_job && !g->job.running) {
+        g->wiiu_job = false;
+        g->mods = list_mods();
+        if (g->job.result == 0) {
+            g->note = std::string("Wii U · Bonus  —  ") + lt(LtFilesReady);
+            g->page = PagePlay;
+            rows::focus_first();
+        }
+    } else if (was_running && !g->job.running) {  // a setup finished
         if (g->job.result == 0 && !g->config.dlc.empty()) {
             g->dlc_info = scan_dlc_folder(u8(g->config.dlc));
             install_dlcs_to_data_root(g->dlc_info);
@@ -2946,7 +3012,7 @@ void screen(float w, float h) {
             progress_card(dl, p0, {p0.x + pw, p0.y + card_h});
             ImGui::SetCursorPosY(card_h + 30 * k);
             rows::begin("##cancel", ph - card_h - 30 * k);
-            if (rows::action("Cancel", "", "Stop the setup. What it finished is kept, and it carries on from there "
+            if (rows::action("Cancel", "", g->wiiu_job ? "Cancel Wii U import." : "Stop the setup. What it finished is kept, and it carries on from there "
                                            "next time.", true))
                 g->job.cancel();
             rows::end();

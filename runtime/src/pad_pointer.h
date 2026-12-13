@@ -1,0 +1,86 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <atomic>
+#include <mutex>
+#include "platform.h"
+
+namespace nx {
+
+struct PointerSnapshot {
+    bool active = false;
+    bool down = false;
+    int x = 640, y = 360;
+};
+
+// Player one's stick position, shared by the HID and game update threads.
+class PadPointer {
+    std::mutex lock;
+    PointerSnapshot state;
+    float x = 640, y = 360;
+    uint64_t last = 0;
+    std::atomic<int> sensitivity_{100};
+    bool held = false, block_trigger = false;
+
+public:
+    void set_sensitivity(int percent) {
+        sensitivity_.store(std::clamp(percent, 25, 300), std::memory_order_relaxed);
+    }
+
+    int sensitivity() const {
+        return sensitivity_.load(std::memory_order_relaxed);
+    }
+
+    PointerSnapshot snapshot() {
+        std::lock_guard guard(lock);
+        return state;
+    }
+
+    void update(plat::PadState& pad, uint64_t now, bool blocked) {
+        using namespace plat;
+        std::lock_guard guard(lock);
+        const bool click = pad.buttons & kStickR;
+        const bool trigger = pad.buttons & kZR;
+        if (blocked) {
+            state.down = false;
+            last = 0;
+            block_trigger = state.active;
+            held = true;
+            return;
+        }
+        if (click && !held) {
+            state.active = !state.active;
+            block_trigger = trigger;
+            last = 0;
+        }
+        held = click;
+        pad.buttons &= ~kStickR;
+        if (!trigger) block_trigger = false;
+        if (state.active || block_trigger) pad.buttons &= ~kZR;
+        state.down = state.active && trigger && !block_trigger;
+        if (!state.active) return;
+
+        // Capped elapsed time avoids a jump after loading. Progressive curve
+        // starts slow for fine aiming near center and ramps up fast at full tilt.
+        const float dt = last && now > last ? std::min(0.05f, float(now - last) * 1e-9f) : 0.f;
+        last = now;
+        const float dx = float(pad.rx) / kStickMax, dy = float(pad.ry) / kStickMax;
+        const float radius = std::hypot(dx, dy);
+        if (radius > 0.06f) {
+            const float sens = float(std::clamp(sensitivity_.load(std::memory_order_relaxed), 25, 300)) / 100.f;
+            const float amount = (std::min(radius, 1.f) - 0.06f) / 0.94f;
+            const float curve = 0.25f * amount * amount + 0.75f * amount * amount * amount * amount;
+            const float step = 1100.f * sens * dt * curve / radius;
+            x = std::clamp(x + dx * step, 0.f, 1279.f);
+            y = std::clamp(y - dy * step, 0.f, 719.f);
+        }
+        state.x = int(std::lround(x));
+        state.y = int(std::lround(y));
+        pad.rx = pad.ry = 0;
+    }
+};
+
+inline PadPointer pad_pointer;
+inline std::atomic<bool> native_pointer_ready{false};
+}  // namespace nx

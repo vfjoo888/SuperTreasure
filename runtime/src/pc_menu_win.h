@@ -54,6 +54,7 @@ struct PcMenuState {
     bool mouse_gyro = false;
     bool mouse_camera = false;
     int mouse_sensitivity = 100;
+    int pointer_sensitivity = 100;
     bool cheat_99_lives = false;
     bool cheat_999_flower_coins = false;
     bool cheat_invincible = false;

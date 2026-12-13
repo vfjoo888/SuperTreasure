@@ -90,6 +90,7 @@ Tested on **Windows 11** with two different GPU tiers:
 | **L / R / ZL / ZR** | `Q` / `E` / `Z` / `C` | Rebindable in `F1 > Controls` |
 | **Plus / Minus** | `Enter` / `Esc` | Rebindable in `F1 > Controls` |
 | **Touchscreen** | `Left Click` | Simulates Switch touch at cursor position |
+| **Controller touch (Player 1)** | `R3 / RS click` | Toggle between camera and pointer on Windows and Linux. Move the in-game pointer with the right stick. Gyro input pauses while pointer mode is active. Press `ZR / R2 / RT` to tap or hold it to drag. Click R3 again before rotating mechanisms. |
 
 ---
 

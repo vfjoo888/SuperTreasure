@@ -1531,6 +1531,26 @@ void controls(MenuContext& c, const Labels& l) {
     }
     if (rows::integer(kCommon[lang][8], &s.rumble, 0, 100, 10, kDefaults.rumble, "%d%%", translated_desc(desc::rumble, lang))) settings_changed(true);
     {
+        constexpr const char* kPointerSensText[13][2] = {
+            {"Pointer sensitivity", "How fast the right stick moves the in-game pointer when toggled with R3."},
+            {"Sensibilità puntatore", "Velocità con cui lo stick destro muove il puntatore in gioco quando attivato con R3."},
+            {"Zeiger-Empfindlichkeit", "Geschwindigkeit des rechten Sticks für den Zeiger im Spiel (mit R3 umschaltbar)."},
+            {"Sensibilité du pointeur", "Vitesse du pointeur en jeu contrôlé par le stick droit (activé avec R3)."},
+            {"Sensibilidad del puntero", "Velocidad con la que el stick derecho mueve el puntero en el juego (activado con R3)."},
+            {"포인터 감도", "R3으로 사용 시 오른쪽 스틱으로 포인터를 움직이는 속도입니다."},
+            {"ポインター感度", "R3で切り替えたとき、右スティックでポインターを動かす速さです。"},
+            {"حساسية المؤشر", "سرعة تحريك المؤشر داخل اللعبة باستخدام العصا اليمنى عند تفعيله بـ R3."},
+            {"Чувствительность указателя", "Скорость перемещения указателя правым стиком в игре при включении кнопкой R3."},
+            {"İmleç hassasiyeti", "R3 ile açıldığında sağ çubuğun oyun içi imleci hareket ettirme hızı."},
+            {"Aanwijzergevoeligheid", "Snelheid waarmee de rechterstick de aanwijzer in het spel beweegt (aan/uit met R3)."},
+            {"光标灵敏度", "按下 R3 开启后，右摇杆移动游戏内光标的速度。"},
+            {"指標靈敏度", "按下 R3 開啟後，右搖桿移動遊戲內指標的速度。"},
+        };
+        if (rows::integer(kPointerSensText[lang][0], &s.pointer_sensitivity, 25, 300, 5,
+                          kDefaults.pointer_sensitivity, "%d%%", kPointerSensText[lang][1]))
+            settings_changed(true);
+    }
+    {
         constexpr const char* kDeadzoneText[13][4] = {
             {"Left stick deadzone", "Ignores small movements near the center of the left analog stick to prevent drift.",
              "Right stick deadzone", "Ignores small movements near the center of the right analog stick to prevent drift."},
@@ -1719,6 +1739,7 @@ void controls(MenuContext& c, const Labels& l) {
             s.mouse_gyro = kDefaults.mouse_gyro;
             s.mouse_camera = kDefaults.mouse_camera;
             s.mouse_sensitivity = kDefaults.mouse_sensitivity;
+            s.pointer_sensitivity = kDefaults.pointer_sensitivity;
             s.rumble = kDefaults.rumble;
             s.pad_left_deadzones = kDefaults.pad_left_deadzones;
             s.pad_right_deadzones = kDefaults.pad_right_deadzones;

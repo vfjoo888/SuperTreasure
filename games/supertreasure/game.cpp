@@ -18,6 +18,7 @@
 #include "discord_rpc.h"
 #include "overlay/overlay.h"
 #include "platform.h"
+#include "pad_pointer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -675,6 +676,135 @@ bool install_hook(const LoadedModule* lm, uint64_t off, Fn hook, Fn& orig) {
     return true;
 }
 
+// Use the original DrcTouchPointer actor. Only override visibility inside
+// player one's assist update, without changing the saved gyro preference.
+Fn orig_assist_update{}, orig_cursor_visible{}, orig_pad_hold_zr{}, orig_cursor_bounds{}, orig_check_touch_flag{};
+Fn orig_send_msg_touch_assist{}, orig_send_msg_touch_assist_trig{}, orig_send_msg_touch_stroke{},
+    orig_send_msg_screen_point_target{};
+thread_local PointerSnapshot assist_pointer{};
+
+void hook_assist_update(CPU& c) {
+    const auto previous = assist_pointer;
+    assist_pointer = {};
+    // DrcAssistDirector uses ports 1 and 2, while HID uses zero-based pad IDs.
+    if (native_pointer_ready.load() && valid_ptr(c.x[0]) && ld<int32_t>(c.x[0] + 0xd4) == 1)
+        assist_pointer = pad_pointer.snapshot();
+    const auto director = c.x[0];
+    orig_assist_update(c);
+    static const bool trace = std::getenv("NX_TRACE_POINTER") != nullptr;
+    if (trace && valid_ptr(director)) {
+        static unsigned samples = 0;
+        if (++samples % 15 == 1) {
+            const auto info = ld<uint64_t>(director + 0x30);
+            log("pointer: port=%d active=%d stick=%d,%d native=%.1f,%.1f t68=%d info0=%u",
+                ld<int32_t>(director + 0xd4), int(assist_pointer.active), assist_pointer.x, assist_pointer.y,
+                ld<float>(director + 0x48), ld<float>(director + 0x4c),
+                ld<int32_t>(director + 0x68), valid_ptr(info) ? unsigned(ld<uint8_t>(info)) : 99u);
+        }
+    }
+    assist_pointer = previous;
+}
+
+void hook_cursor_visible(CPU& c) {
+    if (assist_pointer.active) c.x[0] = 1;
+    else orig_cursor_visible(c);
+}
+
+void hook_pad_hold_zr(CPU& c) {
+    if (assist_pointer.active) c.x[0] = assist_pointer.down ? 1 : 0;
+    else orig_pad_hold_zr(c);
+}
+
+void hook_cursor_bounds(CPU& c) {
+    if (!assist_pointer.active) {
+        orig_cursor_bounds(c);
+        return;
+    }
+    // updateZeroPushAmount receives the pending layout position and bounds.
+    // Replace the gyro projection before the game's own hit test and draw,
+    // and keep the caller's live-cursor flag (x27) on without forcing *info
+    // (which acts as touch-hold) while ZR is released.
+    const auto director = c.x[0], pos = c.x[2], bounds = c.x[4];
+    st<float>(pos, assist_pointer.x * ld<float>(bounds) / 1280.f);
+    st<float>(pos + 4, assist_pointer.y * ld<float>(bounds + 4) / 720.f);
+    st<uint64_t>(director + 0x60, 0); // no gyro overshoot compensation
+    c.x[27] = 1;
+}
+
+void hook_check_touch_flag(CPU& c) {
+    const auto cursor = pad_pointer.snapshot();
+    if (cursor.active && !cursor.down && valid_ptr(c.x[0])) {
+        const auto info = ld<uint64_t>(c.x[0] + 0x110);
+        if (valid_ptr(info)) {
+            const uint8_t prev = ld<uint8_t>(info);
+            st<uint8_t>(info, 1);
+            orig_check_touch_flag(c);
+            const uint64_t raw = c.x[0];
+            st<uint8_t>(info, prev);
+            c.x[0] = 0;
+            if (raw && std::getenv("NX_TRACE_POINTER")) {
+                static unsigned hits = 0;
+                if (++hits <= 20 || hits % 30 == 0)
+                    log("pointer-hit: raw=0x%llx prev_info0=%u stick=%d,%d",
+                        (unsigned long long)raw, unsigned(prev), cursor.x, cursor.y);
+            }
+            return;
+        }
+    }
+    orig_check_touch_flag(c);
+}
+
+void hook_send_msg_touch_assist(CPU& c) {
+    const auto cursor = pad_pointer.snapshot();
+    if (cursor.active && !cursor.down) {
+        c.x[0] = 0;
+        return;
+    }
+    orig_send_msg_touch_assist(c);
+}
+
+void hook_send_msg_touch_assist_trig(CPU& c) {
+    const auto cursor = pad_pointer.snapshot();
+    if (cursor.active && !cursor.down) {
+        c.x[0] = 0;
+        return;
+    }
+    orig_send_msg_touch_assist_trig(c);
+}
+
+void hook_send_msg_touch_stroke(CPU& c) {
+    const auto cursor = pad_pointer.snapshot();
+    if (cursor.active && !cursor.down) {
+        c.x[0] = 0;
+        return;
+    }
+    orig_send_msg_touch_stroke(c);
+}
+
+void hook_send_msg_screen_point_target(CPU& c) {
+    const auto cursor = pad_pointer.snapshot();
+    if (cursor.active && !cursor.down) {
+        c.x[0] = 0;
+        return;
+    }
+    orig_send_msg_screen_point_target(c);
+}
+
+void install_pointer_hooks(const LoadedModule* lm) {
+    // Captain Toad 1.4.2
+    const bool ready = install_hook(lm, 0x1279f0, hook_assist_update, orig_assist_update) &&
+                       install_hook(lm, 0x27ddb0, hook_cursor_visible, orig_cursor_visible) &&
+                       install_hook(lm, 0x277070, hook_pad_hold_zr, orig_pad_hold_zr) &&
+                       install_hook(lm, 0x128f40, hook_cursor_bounds, orig_cursor_bounds) &&
+                       install_hook(lm, 0x12d360, hook_check_touch_flag, orig_check_touch_flag) &&
+                       install_hook(lm, 0x324ee0, hook_send_msg_touch_assist, orig_send_msg_touch_assist) &&
+                       install_hook(lm, 0x324f30, hook_send_msg_touch_assist_trig, orig_send_msg_touch_assist_trig) &&
+                       install_hook(lm, 0x324f80, hook_send_msg_touch_stroke, orig_send_msg_touch_stroke) &&
+                       install_hook(lm, 0x3900b0, hook_send_msg_screen_point_target, orig_send_msg_screen_point_target);
+    native_pointer_ready.store(ready);
+    log("supertreasure: native controller pointer hooks=%d", int(ready));
+}
+
 // TouchRotateGuide::control, game version 1.4.2.
 constexpr uint64_t kOffTouchRotateControl = 0xe5fb0;
 Fn g_orig_touch_rotate_control = nullptr;
@@ -1001,6 +1131,7 @@ void game::after_init() {
     log("supertreasure: after_init");
     discord::set_activity("In Game", "Captain Toad: Treasure Tracker");
     if (const auto* main = game_lib().main) {
+        install_pointer_hooks(module_at(main->base));
         if (!install_hook(module_at(main->base), kOffTouchRotateControl, hook_touch_rotate_control,
                           g_orig_touch_rotate_control))
             log("supertreasure: failed to install rotation input hook");

@@ -126,6 +126,22 @@ class Emitter(ExtOps, VecLdSt, IntOps, FpOps, NeonOps, NeonWideOps):
         self.cs = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM)
         self.cs.detail = True
         self.entries = {f.start for f in an.functions}
+        # These native pointer functions are hooked through the runtime table.
+        # Direct calls would bypass the hooks even after successful installation.
+        if prefix == "main":
+            pointer_hooks = {
+                "_ZN17DrcAssistDirector6updateEv",
+                "_ZN2kp20isGyroCursorAlwaysOnEv",
+                "_ZN2kp11isPadHoldZREi",
+                "_ZN2kp10isPadHoldXEi",
+                "_ZN17DrcAssistDirector20updateZeroPushAmountERKN4sead7Vector2IfEES4_S4_S4_",
+                "_ZN15DrcTouchPointer14checkTouchFlagEv",
+                "_ZN2al18sendMsgTouchAssistEPNS_9HitSensorES1_",
+                "_ZN2al22sendMsgTouchAssistTrigEPNS_9HitSensorES1_",
+                "_ZN2al18sendMsgTouchStrokeEPNS_9HitSensorES1_",
+                "_ZN2al24sendMsgScreenPointTargetERKNS_9SensorMsgEPNS_13ScreenPointerEPNS_17ScreenPointTargetE",
+            }
+            self.entries.difference_update(s.value for s in self.m.symbols if s.name in pointer_hooks)
         self.prefix = prefix
         # Debug: NX_TRACE_SP=0xADDR,... logs SP after every instruction that changes it in those functions.
         import os

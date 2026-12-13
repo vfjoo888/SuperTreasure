@@ -53,6 +53,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "dualsense_haptics.h"
 #include "switch2/switch2.h"
 #include "platform.h"
+#include "pad_pointer.h"
 #include "right_stick.h"
 
 namespace nx {
@@ -440,6 +441,7 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.mouse_gyro = s.mouse_gyro;
     o.mouse_camera = s.mouse_camera;
     o.mouse_sensitivity = s.mouse_sensitivity;
+    o.pointer_sensitivity = s.pointer_sensitivity;
     o.cheat_99_lives = s.cheat_99_lives;
     o.cheat_999_flower_coins = s.cheat_999_flower_coins;
     o.cheat_invincible = s.cheat_invincible;
@@ -480,6 +482,7 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.mouse_gyro = o.mouse_gyro;
     s.mouse_camera = o.mouse_camera;
     s.mouse_sensitivity = o.mouse_sensitivity;
+    s.pointer_sensitivity = o.pointer_sensitivity;
     s.cheat_99_lives = o.cheat_99_lives;
     s.cheat_999_flower_coins = o.cheat_999_flower_coins;
     s.cheat_invincible = o.cheat_invincible;
@@ -598,6 +601,7 @@ static void apply_input_bindings(const PcMenuState& state) {
     g_mouse_camera.store(state.mouse_camera, std::memory_order_relaxed);
     if (!state.mouse_camera) g_mouse_camera_paused.store(false, std::memory_order_relaxed);
     g_mouse_sensitivity.store(std::clamp(state.mouse_sensitivity, 10, 500), std::memory_order_relaxed);
+    nx::pad_pointer.set_sensitivity(state.pointer_sensitivity);
     g_button_icons.store(std::clamp(state.button_icons, 0, 3));
     for (size_t slot = 0; slot < 4; ++slot) {
         g_pad_left_deadzone[slot].store(std::clamp(state.pad_left_deadzones[slot], 0, 34), std::memory_order_relaxed);
@@ -675,6 +679,7 @@ static void write_pc_settings_file(const std::filesystem::path& path, const PcMe
          << "\nhdr_highlight_saturation=" << s.hdr_highlight_saturation << '\n';
     file << "keyboard_separate=" << s.keyboard_separate << "\nmouse_gyro=" << s.mouse_gyro
          << "\nmouse_camera=" << s.mouse_camera << "\nmouse_sensitivity=" << s.mouse_sensitivity
+         << "\npointer_sensitivity=" << s.pointer_sensitivity
          << "\ncheat_99_lives=" << s.cheat_99_lives
          << "\ncheat_999_flower_coins=" << s.cheat_999_flower_coins
          << "\ncheat_invincible=" << s.cheat_invincible
@@ -757,6 +762,8 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
         else if (std::sscanf(line.c_str(), "mouse_camera=%d", &value) == 1) state.mouse_camera = value != 0;
         else if (std::sscanf(line.c_str(), "mouse_sensitivity=%d", &value) == 1)
             state.mouse_sensitivity = std::clamp(value, 10, 500);
+        else if (std::sscanf(line.c_str(), "pointer_sensitivity=%d", &value) == 1)
+            state.pointer_sensitivity = std::clamp(value, 25, 300);
         else if (std::sscanf(line.c_str(), "cheat_99_lives=%d", &value) == 1) state.cheat_99_lives = value != 0;
         else if (std::sscanf(line.c_str(), "cheat_999_lives=%d", &value) == 1) state.cheat_99_lives = value != 0;
         else if (std::sscanf(line.c_str(), "cheat_999_flower_coins=%d", &value) == 1) state.cheat_999_flower_coins = value != 0;

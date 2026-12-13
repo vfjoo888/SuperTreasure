@@ -46,6 +46,7 @@ struct Settings {
     bool mouse_gyro = false;         // shake mouse to trigger SixAxis motion (hides cursor in-game)
     bool mouse_camera = false;       // control camera with mouse; hold LMB for pointer/touch
     int mouse_sensitivity = 100;     // mouse camera sensitivity, percent (10..500)
+    int pointer_sensitivity = 100;   // right-stick pointer sensitivity, percent (25..300)
     int controller_preset = 1;  // 1 Nintendo positions (the default, as on the Switch: A on the right), 0 Xbox / DualSense
     int button_icons = 0;       // 0 Auto, 1 Nintendo, 2 Xbox, 3 PlayStation (applies after a restart)
     bool muted = false, mute_in_background = false, pause_in_background = false, ignore_pad_in_background = false, fullscreen = false, always_on_top = false;

@@ -19,6 +19,7 @@
 #include "overlay/overlay.h"
 #include "platform.h"
 #include "play.h"
+#include "pad_pointer.h"
 
 namespace nx {
 
@@ -77,7 +78,11 @@ PadState read(unsigned player = 0) {
     else read_pad_player(player, p);
 #endif  // NX_INPUT_FRAMES / NX_INPUT_REPLAY / NX_INPUT_RECORD (play.cpp)
     // While the in-game menu is open, only the menu receives pad input; the game sees neutral state.
-    if (overlay::is_open() || overlay::wants_keyboard()) p = {};
+    const bool blocked = overlay::is_open() || overlay::wants_keyboard();
+    if (blocked) p = {};
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+    if (player == 0 && native_pointer_ready.load()) pad_pointer.update(p, monotonic_ns(), blocked);
+#endif
     // Stick directions as buttons, like the hid sysmodule reports them.
     constexpr int32_t t = kStickMax / 2;
     if (p.lx < -t) p.buttons |= kStickLLeft;
@@ -238,7 +243,24 @@ void GetSixAxisSensorStates(CPU& c) {
 
     SixAxisState sa{};
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+    const bool freeze_motion = player == 0 && pad_pointer.snapshot().active;
+    static bool was_frozen = false;
+    if (player == 0 && freeze_motion != was_frozen) {
+        histories[0].clear();
+        was_frozen = freeze_motion;
+    }
     if (!overlay::is_open() && !overlay::wants_keyboard()) read_sixaxis(player, sa);
+    if (freeze_motion) {
+        // Keep the sensor connected and its pose fixed, including gravity
+        // correction. Report the gravity of that pose rather than live tilt.
+        const auto& q = quat[player];
+        for (auto& axis : sa.gyro) axis = 0.f;
+        sa.accel[0] = -2.f * (q[1] * q[3] - q[0] * q[2]);
+        sa.accel[1] = -2.f * (q[2] * q[3] + q[0] * q[1]);
+        sa.accel[2] = 2.f * (q[1] * q[1] + q[2] * q[2]) - 1.f;
+    }
+#else
+    constexpr bool freeze_motion = false;
 #endif
     for (int i = 0; i < 3; ++i) angle[player][i] += sa.gyro[i] * dt_s;
 
@@ -260,7 +282,7 @@ void GetSixAxisSensorStates(CPU& c) {
 
     // Complementary filter: gently align sensor-local gravity (-Z) with measured accel.
     const float alen = std::sqrt(sa.accel[0] * sa.accel[0] + sa.accel[1] * sa.accel[1] + sa.accel[2] * sa.accel[2]);
-    if (alen > 0.5f && alen < 1.5f) {
+    if (!freeze_motion && alen > 0.5f && alen < 1.5f) {
         const float ux = -sa.accel[0] / alen;
         const float uy = -sa.accel[1] / alen;
         const float uz = -sa.accel[2] / alen;
@@ -515,7 +537,10 @@ bool write_touch_state(uint64_t addr, bool& was_down) {
     st<int64_t>(addr, int64_t(++g_sampling));
     TouchPoint tp{};
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
-    if (!overlay::is_open() && !overlay::wants_keyboard()) read_touch(tp);
+    if (!overlay::is_open() && !overlay::wants_keyboard() && !read_touch(tp)) {
+        const auto cursor = pad_pointer.snapshot();
+        if (cursor.down) tp = {true, cursor.x, cursor.y};
+    }
 #endif
     if (tp.down) {
         st<int32_t>(addr + 8, 1);  // count = 1

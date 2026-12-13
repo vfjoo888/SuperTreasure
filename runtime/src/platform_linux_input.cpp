@@ -26,6 +26,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "overlay/overlay.h"
 #include "overlay/settings.h"
 #include "platform.h"
+#include "pad_pointer.h"
 #include "right_stick.h"
 #include "platform_linux.h"
 #include "svc_am.h"
@@ -133,6 +134,7 @@ void apply_settings(const overlay::Settings& s, bool persist) {
         g_pad_left_deadzone[slot] = std::clamp(s.pad_left_deadzones[slot], 0, 34);
         g_pad_right_deadzone[slot] = std::clamp(s.pad_right_deadzones[slot], 0, 34);
     }
+    nx::pad_pointer.set_sensitivity(s.pointer_sensitivity);
     g_keyboard_separate = s.keyboard_separate;
     g_mouse_gyro = s.mouse_gyro;
     g_button_icons = std::clamp(s.button_icons, 0, 3);

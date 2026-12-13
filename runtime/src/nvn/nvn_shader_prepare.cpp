@@ -412,7 +412,10 @@ void prepare_shader_catalog() {
     // One module per (stage, unwritten inputs), kept to the end: the batches below compile on worker threads
     // (nvn_pipeline_async.h), so a module still in use must not be replaced.
     std::map<std::pair<uint32_t, uint32_t>, VkShaderModule> modules;
-    uint64_t attempted = 0;
+    // Windows Radeon drivers can fault inside vkCreateGraphicsPipelines for the
+    // synthetic startup layout of this AGL shader. Leave real draws untouched.
+    const bool defer_agl = amd_win && !gpl;
+    uint64_t attempted = 0, deferred = 0;
     std::atomic<uint64_t> compiled{0}, failed{0};
     std::map<std::vector<const ShaderInfo*>, const ProgramLayout*> layouts;
     std::set<std::vector<uint32_t>> processed;
@@ -440,9 +443,9 @@ void prepare_shader_catalog() {
     uint64_t saved_at = prep_start;
     const auto flush = [&] {
         // the compile screen keeps moving while the workers compile (a frame every 33 ms at most)
-        run_parallel(batch, [&] { prep_progress(compiled.load(), total, true, 0); });
+        run_parallel(batch, [&] { prep_progress(compiled.load() + failed.load() + deferred, total, true, 0); });
         batch.clear();
-        prep_progress(compiled.load(), total, true, 0);
+        prep_progress(compiled.load() + failed.load() + deferred, total, true, 0);
         if (plat::monotonic_ns() - saved_at >= save_ns) pipeline_cache_save(), saved_at = plat::monotonic_ns();
     };
 
@@ -466,6 +469,11 @@ void prepare_shader_catalog() {
             else if (info->stage == ShaderStage::Compute) cs = info;
         }
         if (missing_stage || layout_stages.empty()) { failed++; continue; }
+        if (defer_agl && !cs && vs && fs && vs->hash == "090fa6ed3b344e76") {
+            if (++deferred == 1)
+                log("nvn/vk: deferring Radeon AGL pipelines for %s until first use", vs->hash.c_str());
+            continue;
+        }
         auto found = layouts.find(layout_stages);
         const ProgramLayout* layout = nullptr;
         if (found == layouts.end()) {
@@ -520,8 +528,9 @@ void prepare_shader_catalog() {
         release_modules(catalog);
     }
     pipeline_cache_save();
+    if (deferred) log("nvn/vk: %llu startup pipelines deferred to first use", (unsigned long long)deferred);
     write_marker(marker, fingerprint, attempted, compiled.load());
-    prep_progress(compiled.load(), total, false, 0);
+    prep_progress(compiled.load() + failed.load() + deferred, total, false, 0);
     log("nvn/vk: startup shader preparation finished: %llu/%llu programs compiled, %llu failed, in %.1f s",
         (unsigned long long)compiled.load(), (unsigned long long)total, (unsigned long long)failed.load(),
         double(plat::monotonic_ns() - prep_start) / 1e9);

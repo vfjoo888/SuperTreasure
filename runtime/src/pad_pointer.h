@@ -22,6 +22,8 @@ class PadPointer {
     uint64_t last = 0;
     std::atomic<int> sensitivity_{100};
     bool held = false, block_trigger = false;
+    bool mouse_active_ = false, mouse_down_ = false;
+    int mouse_x_ = 640, mouse_y_ = 360;
 
 public:
     void set_sensitivity(int percent) {
@@ -32,8 +34,21 @@ public:
         return sensitivity_.load(std::memory_order_relaxed);
     }
 
+    void set_mouse(bool active, int x_px = 640, int y_px = 360, bool down_now = false) {
+        std::lock_guard guard(lock);
+        mouse_active_ = active;
+        if (active) {
+            mouse_x_ = std::clamp(x_px, 0, 1279);
+            mouse_y_ = std::clamp(y_px, 0, 719);
+            mouse_down_ = down_now;
+        } else {
+            mouse_down_ = false;
+        }
+    }
+
     PointerSnapshot snapshot() {
         std::lock_guard guard(lock);
+        if (mouse_active_) return {true, mouse_down_, mouse_x_, mouse_y_};
         return state;
     }
 

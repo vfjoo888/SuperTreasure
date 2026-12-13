@@ -11,7 +11,7 @@
 namespace nx::overlay {
 
 constexpr size_t kControlCount = 16;
-constexpr size_t kHotkeyCount = 4;  // 0: Menu, 1: Screenshot, 2: Fullscreen, 3: Fast-forward
+constexpr size_t kHotkeyCount = 5;  // 0: Menu, 1: Screenshot, 2: Fullscreen, 3: Fast-forward, 4: Show/hide cursor
 constexpr size_t kMoveCount = 4;    // 0: Up, 1: Down, 2: Left, 3: Right (Left Stick)
 
 // The 16 NX actions, in pad bit order of the bindings arrays.
@@ -44,7 +44,8 @@ struct Settings {
     std::array<int, 4> pad_presets{{1, 1, 1, 1}};
     bool keyboard_separate = false;  // keyboard is player 1 and controllers start at player 2
     bool mouse_gyro = false;         // shake mouse to trigger SixAxis motion (hides cursor in-game)
-    bool mouse_camera = false;       // control camera with mouse; hold LMB for pointer/touch
+    bool mouse_camera = false;       // control camera/pointer with mouse
+    int mouse_camera_button = 1;     // 0 always (free look), 1 RMB, 2 MMB, 3 Mouse 4, 4 Mouse 5
     int mouse_sensitivity = 100;     // mouse camera sensitivity, percent (10..500)
     int pointer_sensitivity = 100;   // right-stick pointer sensitivity, percent (25..300)
     int controller_preset = 1;  // 1 Nintendo positions (the default, as on the Switch: A on the right), 0 Xbox / DualSense
@@ -80,7 +81,7 @@ struct Settings {
     std::array<int, kControlCount> keyboard_bindings{};
     std::array<int, kControlCount> controller_bindings{};
     uint32_t controller_custom_mask = 0;  // bit per action: controller_bindings[action] instead of the preset
-    std::array<int, kHotkeyCount> hotkey_bindings{};  // 0: Menu, 1: Screenshot, 2: Fullscreen, 3: Fast-forward
+    std::array<int, kHotkeyCount> hotkey_bindings{};  // 0: Menu, 1: Screenshot, 2: Fullscreen, 3: Fast-forward, 4: Cursor
     std::array<int, kMoveCount> keyboard_move_bindings{};  // 0: Up, 1: Down, 2: Left, 3: Right (Left Stick)
     int title_quit_button = CtlMinus;                 // pad button (0..15, Control enum) held on title screen to quit
     bool cheat_99_lives = false;                      // lock player lives at 99 (max) and prevent losing lives

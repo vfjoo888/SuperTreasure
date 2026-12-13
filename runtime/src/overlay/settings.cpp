@@ -68,6 +68,7 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "keyboard_separate=%d", &v) == 1) s.keyboard_separate = v != 0;
         else if (std::sscanf(l, "mouse_gyro=%d", &v) == 1) s.mouse_gyro = v != 0;
         else if (std::sscanf(l, "mouse_camera=%d", &v) == 1) s.mouse_camera = v != 0;
+        else if (std::sscanf(l, "mouse_camera_button=%d", &v) == 1) s.mouse_camera_button = std::clamp(v, 0, 4);
         else if (std::sscanf(l, "mouse_sensitivity=%d", &v) == 1) s.mouse_sensitivity = std::clamp(v, 10, 500);
         else if (std::sscanf(l, "pointer_sensitivity=%d", &v) == 1) s.pointer_sensitivity = std::clamp(v, 25, 300);
         else if (std::sscanf(l, "controller_preset=%d", &v) == 1) {
@@ -171,6 +172,7 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\nkeyboard_separate=" << s.keyboard_separate
       << "\nmouse_gyro=" << s.mouse_gyro
       << "\nmouse_camera=" << s.mouse_camera
+      << "\nmouse_camera_button=" << s.mouse_camera_button
       << "\nmouse_sensitivity=" << s.mouse_sensitivity
       << "\npointer_sensitivity=" << s.pointer_sensitivity
       << "\ncheat_99_lives=" << s.cheat_99_lives

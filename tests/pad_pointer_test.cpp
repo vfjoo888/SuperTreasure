@@ -51,4 +51,11 @@ int main() {
     poll(0);
     for (int i = 0; i < 160; ++i) poll(0, -kStickMax, kStickMax);
     if (cursor.snapshot().x || cursor.snapshot().y) return 11;
+    // Mouse pointer override takes precedence while active, then restores stick state when cleared.
+    cursor.set_mouse(true, 320, 240, true);
+    s = cursor.snapshot();
+    if (!s.active || !s.down || s.x != 320 || s.y != 240) return 14;
+    cursor.set_mouse(false);
+    s = cursor.snapshot();
+    if (!s.active || s.down || s.x || s.y) return 15;
 }

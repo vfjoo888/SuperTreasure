@@ -633,8 +633,24 @@ int main() {
             if (wanted && !SDL_TextInputActive(g_window)) SDL_StartTextInput(g_window);
             else if (!wanted && SDL_TextInputActive(g_window)) SDL_StopTextInput(g_window);
             const bool rel_mouse = nx::plat::linux_host::mouse_gyro_capture();
-            if (SDL_GetWindowRelativeMouseMode(g_window) != rel_mouse)
+            if (SDL_GetWindowRelativeMouseMode(g_window) != rel_mouse) {
+                static float s_saved_mx = 0.0f, s_saved_my = 0.0f;
+                static bool s_has_saved_mouse = false;
+                if (rel_mouse) {
+                    SDL_GetMouseState(&s_saved_mx, &s_saved_my);
+                    s_has_saved_mouse = true;
+                }
                 SDL_SetWindowRelativeMouseMode(g_window, rel_mouse);
+                if (!rel_mouse && s_has_saved_mouse) {
+                    SDL_WarpMouseInWindow(g_window, s_saved_mx, s_saved_my);
+                    s_has_saved_mouse = false;
+                }
+            }
+            const bool hide_cursor = nx::plat::linux_host::mouse_cursor_hidden();
+            if (hide_cursor == SDL_CursorVisible()) {
+                if (hide_cursor) SDL_HideCursor();
+                else SDL_ShowCursor();
+            }
         }
         SDL_Event e;
         while (SDL_PollEvent(&e)) {

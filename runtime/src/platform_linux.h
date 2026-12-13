@@ -20,5 +20,6 @@ void initial_window(int& w, int& h, bool& fullscreen);
 void set_window_focused(bool focused);
 void sync_audio_gain();
 bool mouse_gyro_capture();
+bool mouse_cursor_hidden();
 
 }  // namespace nx::plat::linux_host

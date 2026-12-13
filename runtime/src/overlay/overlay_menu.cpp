@@ -1514,18 +1514,61 @@ void controls(MenuContext& c, const Labels& l) {
     if (rows::choice(t.icons, &s.button_icons, icon_styles, 4, kDefaults.button_icons, t.icons_help))
         settings_changed(true), ui::notify(t.icons_restart);
     {
-        constexpr const char* kMouseCamText[2][4] = {
-            {"Mouse control", "Move the mouse to rotate the camera. Hold Left Mouse Button to control the pointer (Middle-click toggles capture).",
+        constexpr const char* kMouseCamText[13][6] = {
+            {"Mouse control", "Move the mouse to aim the in-game pointer and click with Left Mouse Button. Hold the camera drag button to rotate the camera.",
+             "Camera drag", "Which mouse button rotates the camera when held (Free rotates without holding).",
              "Mouse sensitivity", "How fast moving the mouse rotates the camera."},
-            {"Mouse control", "Muovi il mouse per ruotare la telecamera. Tieni premuto il tasto sinistro per controllare il puntatore (clic centrale blocca/sblocca).",
+            {"Controllo mouse", "Muovi il mouse per guidare il puntatore in gioco e clicca col tasto sinistro. Tieni il tasto trascinamento per ruotare la telecamera.",
+             "Trascina telecamera", "Tasto del mouse da tenere premuto per ruotare la telecamera (Libero ruota sempre).",
              "Sensibilità mouse", "Velocità con cui il movimento del mouse ruota la telecamera."},
+            {"Maussteuerung", "Bewege die Maus für den Zeiger im Spiel und klicke links. Halte die Kamerataste gedrückt, um die Kamera zu drehen.",
+             "Kamera ziehen", "Maustaste zum Gedrückthalten für die Kameradrehung (Frei dreht immer).",
+             "Mausempfindlichkeit", "Wie schnell die Mausbewegung die Kamera dreht."},
+            {"Contrôle souris", "Déplacez la souris pour viser avec le pointeur en jeu et cliquez gauche. Maintenez le bouton caméra pour tourner la caméra.",
+             "Rotation caméra", "Bouton de souris à maintenir pour tourner la caméra (Libre tourne toujours).",
+             "Sensibilité souris", "Vitesse de rotation de la caméra avec la souris."},
+            {"Control con ratón", "Mueve el ratón para apuntar el puntero en el juego y haz clic izquierdo. Mantén el botón de cámara para rotarla.",
+             "Arrastrar cámara", "Botón del ratón que debes mantener para girar la cámara (Libre gira siempre).",
+             "Sensibilidad del ratón", "Velocidad con la que el ratón gira la cámara."},
+            {"마우스 조작", "마우스로 게임 내 포인터를 움직이고 왼쪽 버튼으로 클릭합니다. 카메라 버튼을 누른 채 이동하면 카메라가 회전합니다.",
+             "카메라 회전 버튼", "누른 상태에서 카메라를 회전할 마우스 버튼입니다 (자유는 항상 회전).",
+             "마우스 감도", "마우스 이동으로 카메라가 회전하는 속도입니다."},
+            {"マウス操作", "マウスでゲーム内のポインターを動かし、左クリックで操作します。カメラボタンを押しながら動かすとカメラが回転します。",
+             "カメラ回転ボタン", "押している間カメラを回転させるマウスボタンです（自由は常に回転）。",
+             "マウス感度", "マウスの動きでカメラが回転する速さです。"},
+            {"التحكم بالماوس", "حرك الماوس لتحريك المؤشر داخل اللعبة وانقر بالزر الأيسر. اضغط مع الاستمرار على زر الكاميرا لتدويرها.",
+             "زر تدوير الكاميرا", "زر الماوس الذي يتم الضغط عليه باستمرار لتدوير الكاميرا (حر يدور دائماً).",
+             "حساسية الماوس", "سرعة دوران الكاميرا عند تحريك الماوس."},
+            {"Управление мышью", "Двигайте мышью для наведения указателя и нажимайте ЛКМ. Удерживайте кнопку камеры для её вращения.",
+             "Вращение камеры", "Кнопка мыши, которую нужно удерживать для вращения камеры (Свободно — всегда).",
+             "Чувствительность мыши", "Скорость вращения камеры при движении мыши."},
+            {"Fare kontrolü", "Oyun içi imleci fareyle hareket ettirin ve sol tıkla tıklayın. Kamerayı döndürmek için kamera tuşunu basılı tutun.",
+             "Kamera sürükleme", "Kamerayı döndürmek için basılı tutulacak fare tuşu (Serbest her zaman döndürür).",
+             "Fare hassasiyeti", "Fare hareketinin kamerayı döndürme hızı."},
+            {"Muisbesturing", "Beweeg de muis voor de aanwijzer in het spel en klik met links. Houd de cameraknop ingedrukt om te draaien.",
+             "Camera slepen", "Muisknop om ingedrukt te houden voor cameradraaiing (Vrij draait altijd).",
+             "Muisgevoeligheid", "Snelheid waarmee de muisbeweging de camera draait."},
+            {"光标控制", "移动光标控制位置并用左键点击。按住视角按键移动即可旋转视角。",
+             "视角旋转键", "按住指定按键来旋转视角（自由模式无需按住）。",
+             "光标灵敏度", "移动时旋转视角的速度。"},
+            {"游標控制", "移動游標控制位置並用左鍵點擊。按住視角按鍵移動即可旋轉視角。",
+             "視角旋轉鍵", "按住指定按鍵來旋轉視角（自由模式無需按住）。",
+             "游標靈敏度", "移動時旋轉視角的速度。"},
         };
-        const int ml = (lang == 1) ? 1 : 0;
-        if (rows::toggle(kMouseCamText[ml][0], &s.mouse_camera, kDefaults.mouse_camera, kMouseCamText[ml][1]))
+        constexpr const char* kCamFree[13] = {
+            "Free", "Libero", "Frei", "Libre", "Libre", "자유", "自由", "حر", "Свободно", "Serbest", "Vrij", "自由", "自由",
+        };
+        const char* drag_choices[] = {kCamFree[lang], "Mouse R", "Mouse M", "Mouse 4", "Mouse 5"};
+        if (rows::toggle(kMouseCamText[lang][0], &s.mouse_camera, kDefaults.mouse_camera, kMouseCamText[lang][1]))
             settings_changed(true);
         rows::indent(1);
         if (!s.mouse_camera) rows::disable_next();
-        if (rows::integer(kMouseCamText[ml][2], &s.mouse_sensitivity, 10, 500, 10, kDefaults.mouse_sensitivity, "%d%%", kMouseCamText[ml][3]))
+        if (rows::choice(kMouseCamText[lang][2], &s.mouse_camera_button, drag_choices, 5,
+                         kDefaults.mouse_camera_button, kMouseCamText[lang][3]))
+            settings_changed(true);
+        if (!s.mouse_camera) rows::disable_next();
+        if (rows::integer(kMouseCamText[lang][4], &s.mouse_sensitivity, 10, 500, 10,
+                          kDefaults.mouse_sensitivity, "%d%%", kMouseCamText[lang][5]))
             settings_changed(true);
         rows::indent(-1);
     }
@@ -1664,32 +1707,32 @@ void controls(MenuContext& c, const Labels& l) {
         if (rows::action(id, name, translated_desc(desc::key, lang), true, waiting)) c.capture_action = int(a);  // overlay.cpp takes the next key
     }
     {
-        constexpr const char* kHotkeyText[13][6] = {
-            {"Hotkeys", "In-game menu", "Screenshot", "Fullscreen", "Fast-forward",
+        constexpr const char* kHotkeyText[13][7] = {
+            {"Hotkeys", "In-game menu", "Screenshot", "Fullscreen", "Fast-forward", "Show/hide cursor",
              "Press to rebind this shortcut (Esc cancels)."},
-            {"Tasti rapidi", "Menu in-game", "Screenshot", "Schermo intero", "Avanzamento rapido",
+            {"Tasti rapidi", "Menu in-game", "Screenshot", "Schermo intero", "Avanzamento rapido", "Mostra/nascondi cursore",
              "Premi per cambiare questo tasto rapido (Esc annulla)."},
-            {"Tastenkürzel", "Spielmenü", "Screenshot", "Vollbild", "Vorspulen",
+            {"Tastenkürzel", "Spielmenü", "Screenshot", "Vollbild", "Vorspulen", "Cursor ein-/ausblenden",
              "Drücken zum Neubelegen (Esc bricht ab)."},
-            {"Raccourcis", "Menu en jeu", "Capture d'écran", "Plein écran", "Avance rapide",
+            {"Raccourcis", "Menu en jeu", "Capture d'écran", "Plein écran", "Avance rapide", "Afficher/masquer curseur",
              "Appuyez pour modifier ce raccourci (Échap annule)."},
-            {"Atajos", "Menú en juego", "Captura de pantalla", "Pantalla completa", "Avance rápido",
+            {"Atajos", "Menú en juego", "Captura de pantalla", "Pantalla completa", "Avance rápido", "Mostrar/ocultar cursor",
              "Pulsa para reasignar este atajo (Esc cancela)."},
-            {"단축키", "게임 내 메뉴", "스크린샷", "전체 화면", "빨리 감기",
+            {"단축키", "게임 내 메뉴", "스크린샷", "전체 화면", "빨리 감기", "커서 표시/숨기기",
              "이 단축키를 다시 지정하려면 누르세요 (Esc 취소)."},
-            {"ホットキー", "ゲーム内メニュー", "スクリーンショット", "全画面", "早送り",
+            {"ホットキー", "ゲーム内メニュー", "スクリーンショット", "全画面", "早送り", "ポインター表示切替",
              "押してショートカットを変更します（Escでキャンセル）。"},
-            {"الاختصارات", "قائمة اللعبة", "لقطة شاشة", "ملء الشاشة", "تسريع",
+            {"الاختصارات", "قائمة اللعبة", "لقطة شاشة", "ملء الشاشة", "تسريع", "إظهار/إخفاء المؤشر",
              "اضغط لإعادة تعيين الاختصار (Esc للإلغاء)."},
-            {"Горячие клавиши", "Меню в игре", "Скриншот", "Полный экран", "Ускорение",
+            {"Горячие клавиши", "Меню в игре", "Скриншот", "Полный экран", "Ускорение", "Показать/скрыть курсор",
              "Нажмите, чтобы переназначить клавишу (Esc — отмена)."},
-            {"Kısayollar", "Oyun içi menü", "Ekran görüntüsü", "Tam ekran", "Hızlı ileri sar",
+            {"Kısayollar", "Oyun içi menü", "Ekran görüntüsü", "Tam ekran", "Hızlı ileri sar", "İmleci göster/gizle",
              "Bu kısayolu değiştirmek için basın (Esc iptal eder)."},
-            {"Sneltoetsen", "Spelmenu", "Schermafbeelding", "Volledig scherm", "Vooruitspoelen",
+            {"Sneltoetsen", "Spelmenu", "Schermafbeelding", "Volledig scherm", "Vooruitspoelen", "Cursor tonen/verbergen",
              "Druk om deze sneltoets opnieuw toe te wijzen (Esc annuleert)."},
-            {"快捷键", "游戏内菜单", "截图", "全屏", "快进",
+            {"快捷键", "游戏内菜单", "截图", "全屏", "快进", "切换光标显示",
              "点击以重新绑定此快捷键（Esc 取消）。"},
-            {"快捷鍵", "遊戲內選單", "截圖", "全螢幕", "快轉",
+            {"快捷鍵", "遊戲內選單", "截圖", "全螢幕", "快轉", "切換游標顯示",
              "點擊以重新指定此快捷鍵（Esc 取消）。"},
         };
         rows::section(kHotkeyText[lang][0]);
@@ -1698,7 +1741,7 @@ void controls(MenuContext& c, const Labels& l) {
             std::snprintf(id, sizeof id, "%s###hotkey%zu", kHotkeyText[lang][1 + h], h);
             const bool waiting = c.capture_action == int(kControlCount + h);
             const char* name = waiting ? t.press_key : c.host.key_name ? c.host.key_name(s.hotkey_bindings[h]) : "?";
-            if (rows::action(id, name, kHotkeyText[lang][5], true, waiting))
+            if (rows::action(id, name, kHotkeyText[lang][6], true, waiting))
                 c.capture_action = int(kControlCount + h);
         }
         static constexpr const char* kTitleQuitBtnText[13][2] = {
@@ -1738,6 +1781,7 @@ void controls(MenuContext& c, const Labels& l) {
             s.button_icons = kDefaults.button_icons;
             s.mouse_gyro = kDefaults.mouse_gyro;
             s.mouse_camera = kDefaults.mouse_camera;
+            s.mouse_camera_button = kDefaults.mouse_camera_button;
             s.mouse_sensitivity = kDefaults.mouse_sensitivity;
             s.pointer_sensitivity = kDefaults.pointer_sensitivity;
             s.rumble = kDefaults.rumble;

@@ -45,6 +45,13 @@ std::array<PadState, 4> g_players{};
 std::array<bool, 4> g_connected{true, false, false, false};
 std::atomic<bool> g_keyboard_separate{false};
 std::atomic<bool> g_mouse_gyro{false};
+std::atomic<bool> g_mouse_camera{false};
+std::atomic<int> g_mouse_camera_button{1};
+std::atomic<int> g_mouse_sensitivity{100};
+std::atomic<bool> g_mouse_camera_paused{false};
+std::atomic<bool> g_mouse_camera_drag{false};
+std::atomic<bool> g_cursor_forced_visible{false};
+constexpr int kMouseBindBase = 1000;
 
 // Player settings (overlay/settings.h). Keyboard bindings are SDL scancodes. g_settings_lock guards g_settings; the
 // bindings are copied into atomics for the input sampling.
@@ -64,7 +71,7 @@ constexpr uint64_t kActionBits[overlay::kControlCount] = {
 };
 
 std::atomic<bool> g_fast_forward{false};  // fast-forward hotkey held (sampled on the main thread)
-std::array<std::atomic<int>, overlay::kHotkeyCount> g_hotkey_bindings{{{SDL_SCANCODE_F1}, {SDL_SCANCODE_F2}, {SDL_SCANCODE_F11}, {SDL_SCANCODE_TAB}}};
+std::array<std::atomic<int>, overlay::kHotkeyCount> g_hotkey_bindings{{{SDL_SCANCODE_F1}, {SDL_SCANCODE_F2}, {SDL_SCANCODE_F11}, {SDL_SCANCODE_TAB}, {SDL_SCANCODE_F3}}};
 std::array<std::atomic<int>, overlay::kMoveCount> g_keyboard_move_bindings{{{SDL_SCANCODE_W}, {SDL_SCANCODE_S}, {SDL_SCANCODE_A}, {SDL_SCANCODE_D}}};
 // The open gamepad: sampled on the main thread, rumbled from the game's (both under g_gamepad_lock).
 std::mutex g_gamepad_lock;
@@ -137,6 +144,10 @@ void apply_settings(const overlay::Settings& s, bool persist) {
     nx::pad_pointer.set_sensitivity(s.pointer_sensitivity);
     g_keyboard_separate = s.keyboard_separate;
     g_mouse_gyro = s.mouse_gyro;
+    g_mouse_camera = s.mouse_camera;
+    if (!s.mouse_camera) g_mouse_camera_paused = false;
+    g_mouse_camera_button = std::clamp(s.mouse_camera_button, 0, 4);
+    g_mouse_sensitivity = std::clamp(s.mouse_sensitivity, 10, 500);
     g_button_icons = std::clamp(s.button_icons, 0, 3);
     g_controller_preset = std::clamp(s.controller_preset, 0, 1);
     for (size_t h = 0; h < overlay::kHotkeyCount; ++h)
@@ -177,6 +188,14 @@ void apply_settings(const overlay::Settings& s, bool persist) {
 }
 
 const char* key_name(int scancode) {
+    switch (scancode) {
+        case kMouseBindBase + SDL_BUTTON_LEFT: return "Mouse L";
+        case kMouseBindBase + SDL_BUTTON_MIDDLE: return "Mouse M";
+        case kMouseBindBase + SDL_BUTTON_RIGHT: return "Mouse R";
+        case kMouseBindBase + SDL_BUTTON_X1: return "Mouse 4";
+        case kMouseBindBase + SDL_BUTTON_X2: return "Mouse 5";
+        default: break;
+    }
     const char* n = SDL_GetScancodeName(SDL_Scancode(scancode));
     return n && *n ? n : "-";
 }
@@ -455,7 +474,7 @@ void load_player_settings() {
     };
     host.key_name = key_name;
     for (size_t a = 0; a < overlay::kControlCount; ++a) host.default_keyboard_bindings[a] = keys[a];
-    const int hotkeys[overlay::kHotkeyCount] = {SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F11, SDL_SCANCODE_TAB};
+    const int hotkeys[overlay::kHotkeyCount] = {SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F11, SDL_SCANCODE_TAB, SDL_SCANCODE_F3};
     for (size_t h = 0; h < overlay::kHotkeyCount; ++h) host.default_hotkey_bindings[h] = hotkeys[h];
     const int moves[overlay::kMoveCount] = {SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D};
     for (size_t m = 0; m < overlay::kMoveCount; ++m) host.default_keyboard_move_bindings[m] = moves[m];
@@ -534,6 +553,10 @@ bool handle_event(const SDL_Event& e) {
                     overlay::sync(g_settings);
                     return true;
                 }
+                if (sc == g_hotkey_bindings[4].load(std::memory_order_relaxed)) {
+                    g_cursor_forced_visible = !g_cursor_forced_visible.load(std::memory_order_relaxed);
+                    return true;
+                }
             }
             if (overlay::enabled() && !e.key.repeat) overlay::key_event(int(e.key.scancode), menu_key(e.key.key), down);
             return true;
@@ -552,6 +575,17 @@ bool handle_event(const SDL_Event& e) {
             return true;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && overlay::capturing_key() && e.button.button != SDL_BUTTON_LEFT) {
+                overlay::key_event(kMouseBindBase + int(e.button.button), overlay::KeyNone, true);
+                return true;
+            }
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && !overlay::wants_mouse() &&
+                g_mouse_camera.load(std::memory_order_relaxed) &&
+                g_mouse_camera_button.load(std::memory_order_relaxed) == 0 &&
+                e.button.button == SDL_BUTTON_MIDDLE) {
+                g_mouse_camera_paused = !g_mouse_camera_paused.load(std::memory_order_relaxed);
+                return true;
+            }
             if (overlay::wants_mouse()) {
                 int b = e.button.button == SDL_BUTTON_LEFT ? 0 : e.button.button == SDL_BUTTON_RIGHT ? 1 : 2;
                 overlay::mouse_button(b, e.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
@@ -671,12 +705,20 @@ void sample_input() {
     // Keyboard: WASD / arrows move the stick; the 16 actions follow their bindings (defaults: Space A, Shift B, J X,
     // K Y, Q/E L/R, Z/C ZL/ZR, Enter +, Esc -, M/N stick clicks, arrows D-pad). Not while the menu has the keys.
     bool tab = false;
-    if (g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) && !overlay::wants_keyboard()) {
+    float mx = 0.f, my = 0.f;
+    const Uint32 mouse_mask = SDL_GetMouseState(&mx, &my);
+    const bool focused = g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
+    const bool mouse_game = focused && SDL_GetMouseFocus() == g_window && !overlay::is_open() && !overlay::wants_mouse();
+    if (focused && !overlay::wants_keyboard()) {
         int count = 0;
         const bool* k = SDL_GetKeyboardState(&count);
         const int ff_sc = g_hotkey_bindings[3].load(std::memory_order_relaxed);
         tab = ff_sc > 0 && ff_sc < count && k[ff_sc];  // fast-forward (hle_vi.cpp)
-        auto held = [&](int sc) { return sc > 0 && sc < count && k[sc]; };
+        auto held = [&](int sc) {
+            if (sc >= kMouseBindBase + 1 && sc <= kMouseBindBase + 5)
+                return mouse_game && (mouse_mask & SDL_BUTTON_MASK(sc - kMouseBindBase)) != 0;
+            return sc > 0 && sc < count && k[sc];
+        };
         auto is_bound = [](int sc) {
             for (const auto& b : g_key_binding)
                 if (b.load() == sc) return true;
@@ -695,6 +737,28 @@ void sample_input() {
         if (k[SDL_SCANCODE_RSHIFT] && g_key_binding[overlay::CtlB].load() == SDL_SCANCODE_LSHIFT) p.buttons |= kB;
     }
     g_fast_forward = tab;
+    const bool cam_on = g_mouse_camera.load(std::memory_order_relaxed);
+    const int cam_btn = g_mouse_camera_button.load(std::memory_order_relaxed);
+    const Uint32 drag_mask = cam_btn == 1 ? SDL_BUTTON_RMASK :
+                             cam_btn == 2 ? SDL_BUTTON_MMASK :
+                             cam_btn == 3 ? SDL_BUTTON_X1MASK :
+                             cam_btn == 4 ? SDL_BUTTON_X2MASK : 0;
+    const bool cam_drag = mouse_game && cam_on &&
+        (cam_btn == 0 ? (!g_mouse_camera_paused.load(std::memory_order_relaxed) && !(mouse_mask & SDL_BUTTON_LMASK))
+                      : ((mouse_mask & drag_mask) != 0));
+    g_mouse_camera_drag.store(cam_drag, std::memory_order_relaxed);
+    const int mdx = g_mouse_gyro_dx.exchange(0, std::memory_order_relaxed);
+    const int mdy = g_mouse_gyro_dy.exchange(0, std::memory_order_relaxed);
+    if (cam_drag && (mdx || mdy)) {
+        const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
+        const float dlen = std::sqrt(float(mdx) * float(mdx) + float(mdy) * float(mdy));
+        if (dlen >= 0.5f) {
+            const float norm = std::min(1.0f, (dlen * sens) / 30.0f);
+            const float out_mag = float(kStickMax) * std::min(1.0f, 0.25f * std::min(1.0f, norm * 4.0f) + 0.75f * norm);
+            p.rx = int32_t(std::clamp(int64_t(p.rx) + std::lround((float(mdx) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+            p.ry = int32_t(std::clamp(int64_t(p.ry) + std::lround((-float(mdy) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+        }
+    }
     std::array<int, 4> assignments{};
     bool manual = false;
     for (size_t i = 0; i < 4; ++i) { assignments[i] = g_assignments[i].load(); manual |= assignments[i] != 0; }
@@ -732,18 +796,22 @@ void sample_input() {
     }
     for (size_t i = 0; i < 4; ++i)
         if (player_slots[i] >= 0 && player_slots[i] < 4) sixaxis[i] = physical_sixaxis[size_t(player_slots[i])];
-    // Sample SDL on the main thread. SDL mouse and touch-emulated mouse
-    // coordinates use window units, even with high pixel density.
     TouchPoint touch{};
-    if (g_window && SDL_GetMouseFocus() == g_window && g_window_focused.load(std::memory_order_relaxed) &&
-        !overlay::is_open() && !overlay::wants_mouse() && !SDL_GetWindowRelativeMouseMode(g_window)) {
-        float x, y;
-        int w, h;
-        if ((SDL_GetMouseState(&x, &y) & SDL_BUTTON_LMASK) &&
+    int w = 0, h = 0;
+    const bool rel_active = g_window && SDL_GetWindowRelativeMouseMode(g_window);
+    if (mouse_game && cam_on && !cam_drag && !rel_active && SDL_GetWindowSize(g_window, &w, &h) && w > 0 && h > 0) {
+        const int px = std::clamp(int(mx * 1280 / w), 0, 1279);
+        const int py = std::clamp(int(my * 720 / h), 0, 719);
+        const bool lmb = (mouse_mask & SDL_BUTTON_LMASK) != 0;
+        nx::pad_pointer.set_mouse(true, px, py, lmb);
+        if (lmb) touch = {true, px, py};
+    } else {
+        nx::pad_pointer.set_mouse(false);
+        if (mouse_game && !cam_drag && !rel_active && (mouse_mask & SDL_BUTTON_LMASK) &&
             SDL_GetWindowSize(g_window, &w, &h) && w > 0 && h > 0) {
             touch.down = true;
-            touch.x = std::clamp(int(x * 1280 / w), 0, 1279);
-            touch.y = std::clamp(int(y * 720 / h), 0, 719);
+            touch.x = std::clamp(int(mx * 1280 / w), 0, 1279);
+            touch.y = std::clamp(int(my * 720 / h), 0, 719);
         }
     }
     p = players[0];
@@ -773,7 +841,15 @@ void sync_audio_gain() {
 }
 
 bool mouse_gyro_capture() {
-    return g_mouse_gyro.load(std::memory_order_relaxed) &&
+    return (g_mouse_gyro.load(std::memory_order_relaxed) ||
+            g_mouse_camera_drag.load(std::memory_order_relaxed)) &&
+           g_window_focused.load(std::memory_order_relaxed) &&
+           !overlay::is_open() && !overlay::wants_mouse();
+}
+
+bool mouse_cursor_hidden() {
+    return g_mouse_camera.load(std::memory_order_relaxed) &&
+           !g_cursor_forced_visible.load(std::memory_order_relaxed) &&
            g_window_focused.load(std::memory_order_relaxed) &&
            !overlay::is_open() && !overlay::wants_mouse();
 }

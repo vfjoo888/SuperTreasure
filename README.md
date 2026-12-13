@@ -15,6 +15,11 @@
 
 ---
 
+> [!WARNING]
+> **Beware of fake fixes in GitHub comments.** Never paste an unverified command into PowerShell or a terminal, especially if it downloads and immediately runs a script. A comment claiming to fix setup or clear a cache could install malware.
+>
+> Follow the instructions in this README and download builds from [official SuperTreasure releases](https://github.com/vfjoo888/SuperTreasure/releases). If you see a suspicious comment, report it to GitHub and alert the maintainers without reposting the command.
+
 > [!NOTE]
 > **No game files, ROMs, keys, or copyrighted assets are included in this repository.**
 > You must provide your own legally dumped *Captain Toad: Treasure Tracker* **v1.4.2** ExeFS and RomFS files.

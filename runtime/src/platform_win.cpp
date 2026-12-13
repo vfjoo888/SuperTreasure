@@ -446,6 +446,8 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.mouse_sensitivity = s.mouse_sensitivity;
     o.pointer_sensitivity = s.pointer_sensitivity;
     o.pointer_buttons = s.pointer_buttons;
+    o.low_latency = s.low_latency;
+    o.early_submit = s.early_submit;
     o.cheat_99_lives = s.cheat_99_lives;
     o.cheat_999_flower_coins = s.cheat_999_flower_coins;
     o.cheat_invincible = s.cheat_invincible;
@@ -488,6 +490,8 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.mouse_sensitivity = o.mouse_sensitivity;
     s.pointer_sensitivity = o.pointer_sensitivity;
     s.pointer_buttons = o.pointer_buttons;
+    s.low_latency = o.low_latency;
+    s.early_submit = o.early_submit;
     s.cheat_99_lives = o.cheat_99_lives;
     s.cheat_999_flower_coins = o.cheat_999_flower_coins;
     s.cheat_invincible = o.cheat_invincible;
@@ -684,6 +688,8 @@ static void write_pc_settings_file(const std::filesystem::path& path, const PcMe
          << "\nrumble=" << s.rumble
          << "\nvsync=" << s.vsync
          << "\nframe_cap=" << s.frame_cap
+         << "\nlow_latency=" << (s.low_latency ? 1 : 0)
+         << "\nearly_submit=" << s.early_submit
          << "\nhdr=" << s.hdr << "\nhdr_peak=" << s.hdr_peak
          << "\nhdr_paper_white=" << s.hdr_paper_white
          << "\nhdr_highlights=" << s.hdr_highlights
@@ -848,6 +854,9 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
         else if (std::sscanf(line.c_str(), "hdr_saturation=%d", &value) == 1) state.hdr_saturation = std::clamp(value, 0, 300);
         else if (std::sscanf(line.c_str(), "hdr_highlight_saturation=%d", &value) == 1)
             state.hdr_highlight_saturation = std::clamp(value, 0, 300);
+        else if (std::sscanf(line.c_str(), "low_latency=%d", &value) == 1) state.low_latency = value != 0;
+        else if (std::sscanf(line.c_str(), "early_submit=%d", &value) == 1)
+            state.early_submit = value >= 0 && value <= 2 ? value : 0;
         else if (std::sscanf(line.c_str(), "frame_cap=%d", &value) == 1)
             state.frame_cap = value == 30 || value == 60 || value == 72 || value == 80 || value == 90 || value == 120 ||
                                       value == 144 || value == 240
@@ -1055,6 +1064,8 @@ static void apply_loaded_pc_settings(const PcMenuState& state) {
     nx::nvn::set_shadow_scale(state.shadow_scale);
     nx::nvn::set_vsync(state.vsync);
     nx::nvn::set_frame_cap(state.frame_cap);
+    nx::nvn::set_low_latency(state.low_latency);
+    nx::nvn::set_early_submit(state.early_submit);
     nx::nvn::set_hdr(state.hdr != 0, state.hdr_peak, state.hdr_paper_white, state.hdr_highlights,
                      state.hdr_highlight_start);
     nx::nvn::set_hdr_sdr_eotf(state.hdr_sdr_eotf);
@@ -1334,6 +1345,8 @@ static void apply_pc_menu(const PcMenuState& state, bool persist) {
     nx::nvn::set_shadow_scale(g_pc_settings.shadow_scale);
     nx::nvn::set_vsync(g_pc_settings.vsync);
     nx::nvn::set_frame_cap(g_pc_settings.frame_cap);
+    nx::nvn::set_low_latency(g_pc_settings.low_latency);
+    nx::nvn::set_early_submit(g_pc_settings.early_submit);
     nx::nvn::set_hdr(g_pc_settings.hdr != 0, g_pc_settings.hdr_peak, g_pc_settings.hdr_paper_white,
                      g_pc_settings.hdr_highlights, g_pc_settings.hdr_highlight_start);
     nx::nvn::set_hdr_sdr_eotf(g_pc_settings.hdr_sdr_eotf);

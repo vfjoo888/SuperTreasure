@@ -2,8 +2,16 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
+#include <cstdint>
 #include <cstring>
 #include <unordered_map>
+
+// Only the digest uses AES instructions. Keep the dispatcher on the baseline ISA.
+#if defined(__x86_64__) && ((defined(_WIN32) && defined(__clang__)) || \
+    (defined(__linux__) && !defined(__ANDROID__) && (defined(__clang__) || defined(__GNUC__))))
+#define NX_TEXTURE_AESNI 1
+#include <immintrin.h>
+#endif
 
 #include "nvn_pipeline.h"
 
@@ -114,6 +122,42 @@ uint64_t hash_memory(const uint8_t* p, uint64_t size) {
     return r;
 }
 
+// Local change detector only. Four independent AES rounds keep the long scan pipelined.
+#if defined(NX_TEXTURE_AESNI)
+__attribute__((target("aes"))) static uint64_t texture_digest(const uint8_t* p, uint64_t size) {
+    auto load = [](const uint8_t* q) { return _mm_loadu_si128(reinterpret_cast<const __m128i*>(q)); };
+    __m128i a = _mm_set_epi64x(size, 1), b = _mm_set_epi64x(size, 2);
+    __m128i c = _mm_set_epi64x(size, 3), d = _mm_set_epi64x(size, 4);
+    while (size >= 64) {
+        a = _mm_aesenc_si128(a, load(p));
+        b = _mm_aesenc_si128(b, load(p + 16));
+        c = _mm_aesenc_si128(c, load(p + 32));
+        d = _mm_aesenc_si128(d, load(p + 48));
+        p += 64;
+        size -= 64;
+    }
+    a = _mm_aesenc_si128(_mm_aesenc_si128(a, b), _mm_aesenc_si128(c, d));
+    while (size >= 16) {
+        a = _mm_aesenc_si128(a, load(p));
+        p += 16;
+        size -= 16;
+    }
+    uint8_t tail[16] = {};
+    if (size) std::memcpy(tail, p, size);
+    a = _mm_aesenc_si128(a, load(tail));
+    for (int i = 0; i < 4; ++i) a = _mm_aesenc_si128(a, _mm_setzero_si128());
+    const uint64_t result = _mm_cvtsi128_si64(a);
+    return result ? result : 1;
+}
+#endif
+
+static uint64_t texture_hash(const uint8_t* p, uint64_t size) {
+#if defined(NX_TEXTURE_AESNI)
+    if (size >= 4096 && __builtin_cpu_supports("aes")) return texture_digest(p, size);
+#endif
+    return hash_memory(p, size);
+}
+
 // A pitch-linear texture the GPU does not write: did the CPU change it since the last upload?
 void check_linear_content(Texture& t) {
     // Every 4th presented frame at most (every 4th submit was about every frame, ~1 ms); a new glyph shows 3 frames late.
@@ -140,7 +184,7 @@ void check_linear_content(Texture& t) {
             return;
         }
     }
-    uint64_t h = hash_memory(reinterpret_cast<const uint8_t*>(t.memory), t.storage_size);
+    uint64_t h = texture_hash(reinterpret_cast<const uint8_t*>(t.memory), t.storage_size);
     if (t.content_hash && h != t.content_hash) {
         t.dirty = true;
         static int logged = 0;

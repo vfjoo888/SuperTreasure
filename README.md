@@ -26,6 +26,8 @@
 - **High Resolution, Frame Rate & HDR**:
   - Internal resolution presets up to 4K and Native screen resolution, with FSR 1 / Mitchell-Netravali scaling, anisotropy, and shadow scale controls.
   - Frame rate caps: **30, 60, 72, 80, 90, 120, 144, and 240 FPS**, plus **On / Fast / Adaptive / Off** VSync modes.
+  - **Early GPU submission** defaults to Auto. It compares frame times in stable scenes and can be forced on or off in the launcher or F1 menu.
+  - **Low latency** is off by default. Enable it for NVIDIA Reflex or AMD Anti-Lag 2 on supported Vulkan drivers.
   - scRGB HDR output with live peak/paper-white and scene grading controls.
 - **Ultrawide Support**: Native **16:9, 16:10, 21:9, and 32:9** aspect ratios with automatic layout mods (`tools/supertreasure_uw_layouts.py`) and Hor+ camera projection scaling.
 - **2-Player Co-op**:

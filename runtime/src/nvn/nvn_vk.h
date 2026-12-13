@@ -86,6 +86,10 @@ void set_shadow_scale(int mult);
 void set_vsync(int mode);
 // The player's frame rate cap, 60 or 30 (nvn_queue.cpp, pace_present). NX_FPS_CAP=30|60 overrides it.
 void set_frame_cap(int fps);
+// Low-latency pacing (VK_NV_low_latency2 / VK_AMD_anti_lag): live toggle, off by default.
+void set_low_latency(bool on);
+void set_early_submit(int mode);
+void early_present(bool valid);
 // HDR output (nvn_hdr.cpp, docs/HDR.md): an scRGB swapchain and a final pass with paper white, the highlights and a
 // rolloff to the display's peak. `on` is read once, when the Vulkan instance is made (a change applies after a
 // restart); the others apply from the next frame. NX_HDR=0|1 (and NX_HDR_PEAK, ...) override the settings.
@@ -221,10 +225,11 @@ inline bool image_optimal_layout(const GpuImage& img) {
     return optimal_layouts_on() && !img.stay_general && img.levels == 1 && img.layers == 1;
 }
 void frame_init(VkCommandPool pool, uint32_t family, VkBuffer ring, uint8_t* ring_ptr, uint64_t ring_size);
-VkCommandBuffer frame_begin(bool replay);  // NX_ASYNC_GPU, replay: submits with write-backs retired first
+VkCommandBuffer frame_begin(bool replay, uint64_t latency_present_id);  // NX_ASYNC_GPU, replay: submits with write-backs retired first
 VkSemaphore frame_acquire_semaphore();
 VkSemaphore frame_rendered_semaphore(uint32_t image);
-void frame_submit(VkSemaphore wait, VkSemaphore signal, std::vector<WriteBack> write_backs, bool wait_done);
+void frame_submit(VkSemaphore wait, VkSemaphore signal, std::vector<WriteBack> write_backs, bool wait_done,
+                  uint64_t latency_present_id = 0);
 void frame_wait_all();
 uint64_t frame_upload_used();
 uint64_t frame_ring_size();  // the slots' upload ring (0: synchronous submits, no ring)

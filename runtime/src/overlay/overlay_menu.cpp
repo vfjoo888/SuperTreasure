@@ -1294,6 +1294,47 @@ void video(MenuContext& c, const Labels& l) {
         if (cap_values[i] == s.frame_cap) cap = i;
     if (rows::choice(l.frame_cap_label, &cap, caps, 8, 1, translated_desc(desc::frame_cap, lang)))
         s.frame_cap = cap_values[cap], settings_changed(true);
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+    {
+        static constexpr const char* text[13][5] = {
+            {"Early GPU submission", "Auto", "Enabled", "Disabled", "Send work to the GPU earlier. Auto compares frame times and keeps the smoother option. Changes apply immediately."},
+            {"Invio anticipato alla GPU", "Auto", "Attivato", "Disattivato", "Invia prima i comandi alla GPU. Auto confronta i tempi dei frame e sceglie la modalità più fluida. La modifica è immediata."},
+            {"Frühe GPU-Übermittlung", "Auto", "Ein", "Aus", "Sendet Befehle früher an die GPU. Auto vergleicht die Framezeiten und wählt die flüssigere Variante. Wirkt sofort."},
+            {"Envoi anticipé au GPU", "Auto", "Activé", "Désactivé", "Envoie les commandes plus tôt au GPU. Auto compare les temps de rendu et choisit le mode le plus fluide. Effet immédiat."},
+            {"Envío anticipado a la GPU", "Auto", "Activado", "Desactivado", "Envía antes los comandos a la GPU. Auto compara los tiempos de fotograma y elige el modo más fluido. Efecto inmediato."},
+            {"GPU 명령 조기 전송", "자동", "켜기", "끄기", "GPU에 명령을 미리 보냅니다. 자동 모드는 프레임 시간을 비교하여 더 부드러운 설정을 선택합니다. 즉시 적용됩니다."},
+            {"GPU への早期送信", "自動", "オン", "オフ", "GPU にコマンドを早めに送信します。自動ではフレーム時間を比較して滑らかな設定を選びます。すぐに反映されます。"},
+            {"إرسال مبكر إلى GPU", "تلقائي", "مفعّل", "معطّل", "يرسل الأوامر مبكرًا إلى معالج الرسومات. يقارن الوضع التلقائي أزمنة الإطارات ويختار الوضع الأكثر سلاسة. يسري التغيير فورًا."},
+            {"Ранняя отправка на GPU", "Авто", "Вкл.", "Выкл.", "Раньше отправляет команды на GPU. Авторежим сравнивает время кадра и выбирает более плавный вариант. Действует сразу."},
+            {"GPU’ya erken gönderim", "Otomatik", "Açık", "Kapalı", "Komutları GPU’ya daha erken gönderir. Otomatik mod kare sürelerini karşılaştırıp daha akıcı seçeneği kullanır. Hemen uygulanır."},
+            {"Eerder naar GPU sturen", "Auto", "Aan", "Uit", "Stuurt opdrachten eerder naar de GPU. Auto vergelijkt frametijden en kiest de soepelste optie. Wijzigingen gelden direct."},
+            {"提前提交 GPU 命令", "自动", "开启", "关闭", "提前向 GPU 发送命令。自动模式会比较帧时间并选择更流畅的设置。更改立即生效。"},
+            {"提前提交 GPU 指令", "自動", "開啟", "關閉", "提前向 GPU 傳送指令。自動模式會比較影格時間並選擇較流暢的設定。變更立即生效。"},
+        };
+        const auto& t = text[lang];
+        if (rows::choice(t[0], &s.early_submit, t + 1, 3, kDefaults.early_submit, t[4])) settings_changed(true);
+    }
+#endif
+    {
+        constexpr const char* kLowLatencyText[13][2] = {
+            {"Low latency", "Reduces input latency using NVIDIA Reflex or AMD Anti-Lag 2 when supported by your GPU."},
+            {"Bassa latenza", "Riduce la latenza di input usando NVIDIA Reflex o AMD Anti-Lag 2 se supportato dalla GPU."},
+            {"Geringe Latenz", "Verringert die Eingabelatenz über NVIDIA Reflex oder AMD Anti-Lag 2, sofern von der GPU unterstützt."},
+            {"Faible latence", "Réduit la latence d'entrée via NVIDIA Reflex ou AMD Anti-Lag 2 si le GPU le prend en charge."},
+            {"Baja latencia", "Reduce la latencia de entrada mediante NVIDIA Reflex o AMD Anti-Lag 2 si tu GPU es compatible."},
+            {"저지연 모드", "GPU가 지원하는 경우 NVIDIA Reflex 또는 AMD Anti-Lag 2로 입력 지연을 줄입니다."},
+            {"低遅延モード", "GPUが対応している場合、NVIDIA ReflexまたはAMD Anti-Lag 2で入力遅延を低減します。"},
+            {"زمن استجابة منخفض", "يقلل تأخر الإدخال باستخدام NVIDIA Reflex أو AMD Anti-Lag 2 عندما تدعمه بطاقة الرسوميات."},
+            {"Низкая задержка", "Снижает задержку ввода с помощью NVIDIA Reflex или AMD Anti-Lag 2 при поддержке видеокартой."},
+            {"Düşük gecikme", "GPU destekliyorsa NVIDIA Reflex veya AMD Anti-Lag 2 ile giriş gecikmesini azaltır."},
+            {"Lage latentie", "Vermindert invoervertraging via NVIDIA Reflex of AMD Anti-Lag 2 als je GPU dit ondersteunt."},
+            {"低延迟", "在 GPU 支持时通过 NVIDIA Reflex 或 AMD Anti-Lag 2 降低输入延迟。"},
+            {"低延遲", "在 GPU 支援時透過 NVIDIA Reflex 或 AMD Anti-Lag 2 降低輸入延遲。"},
+        };
+        if (rows::toggle(kLowLatencyText[lang][0], &s.low_latency, kDefaults.low_latency, kLowLatencyText[lang][1]))
+            settings_changed(true);
+    }
+
     rows::section(kExtraUiText[lang].reset_sec);
     {
         char rlabel[64];
@@ -1304,6 +1345,8 @@ void video(MenuContext& c, const Labels& l) {
             s.always_on_top = kDefaults.always_on_top, s.upscaler = kDefaults.upscaler;
             s.fsr_sharpness = kDefaults.fsr_sharpness, s.antialiasing = kDefaults.antialiasing;
             s.anisotropy = kDefaults.anisotropy, s.shadow_scale = kDefaults.shadow_scale, s.vsync = kDefaults.vsync, s.frame_cap = kDefaults.frame_cap;
+            s.low_latency = kDefaults.low_latency;
+            s.early_submit = kDefaults.early_submit;
             s.hdr = kDefaults.hdr, s.hdr_peak = kDefaults.hdr_peak, s.hdr_paper_white = kDefaults.hdr_paper_white;
             s.hdr_highlights = kDefaults.hdr_highlights, s.hdr_highlight_start = kDefaults.hdr_highlight_start;
             s.hdr_sdr_eotf = kDefaults.hdr_sdr_eotf;

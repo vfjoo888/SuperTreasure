@@ -75,6 +75,23 @@ uint64_t g_robust_ubo_align = 256, g_robust_ssbo_align = 256;
 VkPhysicalDeviceFeatures g_features{};  // the core features enabled (vk_features())
 VkDescriptorPool g_descriptors = VK_NULL_HANDLE;
 
+// Low-latency extensions: VK_NV_low_latency2 (NVIDIA Reflex) and VK_AMD_anti_lag (AMD / Mesa 26.3+ Anti-Lag 2).
+bool g_nv_reflex = false, g_amd_antilag = false;
+PFN_vkSetLatencySleepModeNV p_vkSetLatencySleepModeNV = nullptr;
+PFN_vkLatencySleepNV p_vkLatencySleepNV = nullptr;
+PFN_vkSetLatencyMarkerNV p_vkSetLatencyMarkerNV = nullptr;
+PFN_vkWaitSemaphores p_vkWaitSemaphores_fn = nullptr;
+PFN_vkAntiLagUpdateAMD p_vkAntiLagUpdateAMD = nullptr;
+VkSemaphore g_ll_sem = VK_NULL_HANDLE;
+uint64_t g_ll_sem_value = 0;
+uint64_t g_ll_frame_id = 1;
+uint64_t g_antilag_input_id = 0;
+std::atomic<bool> g_ll_setting{false};
+bool g_ll_sleep_mode_on = false;
+bool g_antilag_active_sent = false;
+bool ll_active() { return g_ll_setting.load(std::memory_order_relaxed); }
+
+
 struct UploadBuffer {
     VkBuffer buffer = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -233,6 +250,17 @@ bool init() {
         dexts.push_back("VK_EXT_robustness2");
         *tail = &frob2, tail = &frob2.pNext;
     }
+    const char* ll_env = std::getenv("NX_LOW_LATENCY");
+    const bool ll_wanted = !(ll_env && ll_env[0] == '0');
+    VkPhysicalDevicePresentIdFeaturesKHR fpid{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
+    const bool reflex_ext = ll_wanted && has_extension(dext, VK_NV_LOW_LATENCY_2_EXTENSION_NAME) &&
+                            has_extension(dext, VK_KHR_PRESENT_ID_EXTENSION_NAME);
+    void** pid_link = tail;
+    if (reflex_ext) *tail = &fpid, tail = &fpid.pNext;
+    VkPhysicalDeviceAntiLagFeaturesAMD fal{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ANTI_LAG_FEATURES_AMD};
+    const bool antilag_ext = ll_wanted && has_extension(dext, VK_AMD_ANTI_LAG_EXTENSION_NAME);
+    void** al_link = tail;
+    if (antilag_ext) *tail = &fal, tail = &fal.pNext;
     // VK_EXT_graphics_pipeline_library (nvn_pipeline.cpp): last in the chain, so it can be unlinked again when unused.
     VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT fgpl{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT};
@@ -241,6 +269,24 @@ bool init() {
     void** gpl_link = tail;
     if (gpl_ext) *tail = &fgpl, tail = &fgpl.pNext;
     p_vkGetPhysicalDeviceFeatures2(g_physical, &features);
+    if (reflex_ext && fpid.presentId && f12.timelineSemaphore) {
+        g_nv_reflex = true;
+        dexts.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME);
+        dexts.push_back(VK_NV_LOW_LATENCY_2_EXTENSION_NAME);
+    } else if (reflex_ext) {
+        *pid_link = antilag_ext ? static_cast<void*>(&fal) : (gpl_ext ? static_cast<void*>(&fgpl) : nullptr);
+        if (!antilag_ext && !gpl_ext) tail = pid_link;
+        if (antilag_ext) al_link = pid_link;
+        if (gpl_ext && !antilag_ext) gpl_link = pid_link;
+    }
+    if (antilag_ext && fal.antiLag) {
+        g_amd_antilag = true;
+        dexts.push_back(VK_AMD_ANTI_LAG_EXTENSION_NAME);
+    } else if (antilag_ext) {
+        *al_link = gpl_ext ? static_cast<void*>(&fgpl) : nullptr;
+        if (!gpl_ext) tail = al_link;
+        if (gpl_ext) gpl_link = al_link;
+    }
     if (!f13.dynamicRendering) {
         log("nvn/vk: GPU %s (Vulkan %u.%u) does not support Vulkan 1.3 dynamicRendering",
             props.deviceName, VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion));
@@ -297,8 +343,10 @@ bool init() {
     // shaderDrawParameters, for the BaseInstance/BaseVertex the shaders take the instance and vertex ids relative to;
     // samplerMirrorClampToEdge, for NVN's mirror-clamp wrap modes (nvn_sampler.cpp).
     VkBool32 mirror_clamp = f12.samplerMirrorClampToEdge, draw_params = f11.shaderDrawParameters;
+    VkBool32 timeline_sem = g_nv_reflex ? f12.timelineSemaphore : VK_FALSE;
     f12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, f12.pNext};
     f12.samplerMirrorClampToEdge = mirror_clamp;
+    f12.timelineSemaphore = timeline_sem;
     f11 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, f11.pNext};
     f11.shaderDrawParameters = draw_params;
     log("nvn/vk: samplerMirrorClampToEdge %u, shaderDrawParameters %u", mirror_clamp, draw_params);
@@ -340,6 +388,41 @@ bool init() {
     dci.pNext = &features;
     if (!check(p_create_device(g_physical, &dci, nullptr, &g_device), "vkCreateDevice")) return false;
     p_vkGetDeviceQueue(g_device, g_family, 0, &g_queue);
+    if (g_nv_reflex || g_amd_antilag) {
+        auto gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
+            reinterpret_cast<PFN_vkGetInstanceProcAddr>(g_gipa)(g_instance, "vkGetDeviceProcAddr"));
+        if (gdpa && g_nv_reflex) {
+            p_vkSetLatencySleepModeNV =
+                reinterpret_cast<PFN_vkSetLatencySleepModeNV>(gdpa(g_device, "vkSetLatencySleepModeNV"));
+            p_vkLatencySleepNV = reinterpret_cast<PFN_vkLatencySleepNV>(gdpa(g_device, "vkLatencySleepNV"));
+            p_vkSetLatencyMarkerNV = reinterpret_cast<PFN_vkSetLatencyMarkerNV>(gdpa(g_device, "vkSetLatencyMarkerNV"));
+            p_vkWaitSemaphores_fn = reinterpret_cast<PFN_vkWaitSemaphores>(gdpa(g_device, "vkWaitSemaphores"));
+            if (!p_vkWaitSemaphores_fn)
+                p_vkWaitSemaphores_fn = reinterpret_cast<PFN_vkWaitSemaphores>(gdpa(g_device, "vkWaitSemaphoresKHR"));
+            if (p_vkSetLatencySleepModeNV && p_vkLatencySleepNV && p_vkSetLatencyMarkerNV && p_vkWaitSemaphores_fn) {
+                VkSemaphoreTypeCreateInfo stci{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};
+                stci.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+                VkSemaphoreCreateInfo tsci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, &stci};
+                if (p_vkCreateSemaphore(g_device, &tsci, nullptr, &g_ll_sem) == VK_SUCCESS)
+                    log("nvn/vk: NVIDIA Reflex (VK_NV_low_latency2) available");
+                else
+                    g_nv_reflex = false;
+            } else {
+                g_nv_reflex = false;
+            }
+        } else if (g_nv_reflex) {
+            g_nv_reflex = false;
+        }
+        if (gdpa && g_amd_antilag) {
+            p_vkAntiLagUpdateAMD = reinterpret_cast<PFN_vkAntiLagUpdateAMD>(gdpa(g_device, "vkAntiLagUpdateAMD"));
+            if (p_vkAntiLagUpdateAMD)
+                log("nvn/vk: AMD Anti-Lag 2 (VK_AMD_anti_lag) active");
+            else
+                g_amd_antilag = false;
+        } else if (g_amd_antilag) {
+            g_amd_antilag = false;
+        }
+    }
 
     VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -543,7 +626,22 @@ bool make_swapchain() {
     static const char* const mode_names[] = {"IMMEDIATE", "MAILBOX", "FIFO", "FIFO_RELAXED"};
     log("nvn/vk: present mode %s (%u modes offered)", ci.presentMode <= 3 ? mode_names[ci.presentMode] : "?", modes_n);
     ci.clipped = VK_TRUE;
+    VkSwapchainLatencyCreateInfoNV lci{VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV};
+    if (g_nv_reflex) {
+        lci.latencyModeEnable = VK_TRUE;
+        ci.pNext = &lci;
+    }
     if (!check(p_vkCreateSwapchainKHR(g_device, &ci, nullptr, &g_swapchain), "vkCreateSwapchainKHR")) return false;
+    if (g_nv_reflex && p_vkSetLatencySleepModeNV) {
+        const bool on = ll_active();
+        VkLatencySleepModeInfoNV smi{VK_STRUCTURE_TYPE_LATENCY_SLEEP_MODE_INFO_NV};
+        smi.lowLatencyMode = on ? VK_TRUE : VK_FALSE;
+        smi.lowLatencyBoost = on ? VK_TRUE : VK_FALSE;
+        smi.minimumIntervalUs = 0;
+        if (check(p_vkSetLatencySleepModeNV(g_device, g_swapchain, &smi), "vkSetLatencySleepModeNV"))
+            log("nvn/vk: Reflex low latency %s", smi.lowLatencyMode ? "on" : "off");
+        g_ll_sleep_mode_on = on;
+    }
     g_sc_usage = ci.imageUsage;
     uint32_t n = 0;
     p_vkGetSwapchainImagesKHR(g_device, g_swapchain, &n, nullptr);
@@ -572,6 +670,7 @@ bool make_swapchain() {
 }  // namespace
 
 void set_vsync(int mode) { g_vsync_wanted.store(mode < 0 || mode > 3 ? 1 : mode); }
+void set_low_latency(bool on) { g_ll_setting.store(on, std::memory_order_relaxed); }
 
 void flush_pipeline_cache() {
     std::lock_guard<std::recursive_mutex> lock(g_gpu);
@@ -710,8 +809,8 @@ bool make_upload_buffer(UploadBuffer& out, uint64_t size, bool prefer_local) {
     return false;
 }
 
-bool begin(bool replay = false) {
-    if (async_gpu()) return (g_cb = frame_begin(replay)) != VK_NULL_HANDLE;
+bool begin(bool replay = false, uint64_t latency_present_id = 0) {
+    if (async_gpu()) return (g_cb = frame_begin(replay, latency_present_id)) != VK_NULL_HANDLE;
     p_vkResetCommandBuffer(g_cb, 0);
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -725,11 +824,16 @@ struct Timing {
     uint64_t submits = 0, replay_ns = 0, encode_ns = 0, fence_ns = 0, submit_ns = 0, present_ns = 0, upload_bytes = 0;
 } g_timing;
 
-void end_and_wait(VkSemaphore wait, VkSemaphore signal) {
+void end_and_wait(VkSemaphore wait, VkSemaphore signal, uint64_t latency_present_id = 0) {
     uint64_t t0 = plat::monotonic_ns();
     p_vkEndCommandBuffer(g_cb);
     VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    VkLatencySubmissionPresentIdNV latency_id{VK_STRUCTURE_TYPE_LATENCY_SUBMISSION_PRESENT_ID_NV};
+    if (latency_present_id) {
+        latency_id.presentID = latency_present_id;
+        si.pNext = &latency_id;
+    }
     si.commandBufferCount = 1;
     si.pCommandBuffers = &g_cb;
     if (wait) {
@@ -813,7 +917,32 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     } else if (pipelined()) {  // what the retired submits were the last to use (they free nothing themselves)
         free_retired_images(frame_completed());
     }
-    if (!begin(true)) return;
+    const bool ll_on = ll_active();
+    const uint64_t submit_ll_id = (ll_on && g_nv_reflex && g_swapchain) ? g_ll_frame_id : 0;
+    if (!begin(true, submit_ll_id)) return;
+    if (submit_ll_id && p_vkSetLatencyMarkerNV) {
+        VkSetLatencyMarkerInfoNV m{VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV};
+        m.presentID = submit_ll_id;
+        m.marker = VK_LATENCY_MARKER_RENDERSUBMIT_START_NV;
+        p_vkSetLatencyMarkerNV(g_device, g_swapchain, &m);
+    }
+    if (g_amd_antilag && p_vkAntiLagUpdateAMD && ll_on && g_antilag_input_id != g_ll_frame_id) {
+        g_antilag_input_id = g_ll_frame_id;
+        g_antilag_active_sent = true;
+        VkAntiLagPresentationInfoAMD pi{VK_STRUCTURE_TYPE_ANTI_LAG_PRESENTATION_INFO_AMD};
+        pi.stage = VK_ANTI_LAG_STAGE_INPUT_AMD;
+        pi.frameIndex = g_ll_frame_id;
+        VkAntiLagDataAMD data{VK_STRUCTURE_TYPE_ANTI_LAG_DATA_AMD};
+        data.mode = VK_ANTI_LAG_MODE_ON_AMD;
+        data.maxFPS = uint32_t(std::max(0, frame_cap()));
+        data.pPresentationInfo = &pi;
+        p_vkAntiLagUpdateAMD(g_device, &data);
+    } else if (g_amd_antilag && p_vkAntiLagUpdateAMD && !ll_on && g_antilag_active_sent) {
+        g_antilag_active_sent = false;
+        VkAntiLagDataAMD data{VK_STRUCTURE_TYPE_ANTI_LAG_DATA_AMD};
+        data.mode = VK_ANTI_LAG_MODE_OFF_AMD;
+        p_vkAntiLagUpdateAMD(g_device, &data);
+    }
     draw_begin_submit();
     gpu_profile_begin(g_cb);
     zero_draws_begin_submit(g_cb);
@@ -840,9 +969,15 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     gpu_profile_mark(g_cb, "end");
     if (async)  // the profile, zero-draw queries and snapshots read this submit's results right below: waited for
         frame_submit(VK_NULL_HANDLE, VK_NULL_HANDLE, draw_take_write_backs(),
-                     gpu_profile_on() || zero_draws_on() || debug_snapshots_pending());
+                     gpu_profile_on() || zero_draws_on() || debug_snapshots_pending(), submit_ll_id);
     else
-        end_and_wait(VK_NULL_HANDLE, VK_NULL_HANDLE);
+        end_and_wait(VK_NULL_HANDLE, VK_NULL_HANDLE, submit_ll_id);
+    if (submit_ll_id && p_vkSetLatencyMarkerNV) {
+        VkSetLatencyMarkerInfoNV m{VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV};
+        m.presentID = submit_ll_id;
+        m.marker = VK_LATENCY_MARKER_RENDERSUBMIT_END_NV;
+        p_vkSetLatencyMarkerNV(g_device, g_swapchain, &m);
+    }
     draw_end_submit();  // not waited for: snapshots only (the write-backs went with the submit)
     gpu_profile_collect(), zero_draws_collect();
     debug_dump_requested(draw_take_dump_request());  // reads back in a submit of its own, which it waits for
@@ -1055,6 +1190,16 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         log("nvn/vk: VSync changed: swapchain re-made");
     }
     if (!g_swapchain && !make_swapchain()) return;
+    const bool ll_on = ll_active();
+    if (g_nv_reflex && p_vkSetLatencySleepModeNV && g_ll_sleep_mode_on != ll_on) {
+        VkLatencySleepModeInfoNV smi{VK_STRUCTURE_TYPE_LATENCY_SLEEP_MODE_INFO_NV};
+        smi.lowLatencyMode = ll_on ? VK_TRUE : VK_FALSE;
+        smi.lowLatencyBoost = ll_on ? VK_TRUE : VK_FALSE;
+        smi.minimumIntervalUs = 0;  // The game already applies the frame cap.
+        if (check(p_vkSetLatencySleepModeNV(g_device, g_swapchain, &smi), "vkSetLatencySleepModeNV"))
+            log("nvn/vk: Reflex low latency %s", smi.lowLatencyMode ? "on" : "off");
+        g_ll_sleep_mode_on = ll_on;
+    }
     uint32_t index = 0;
     VkSemaphore acquired = async_gpu() ? frame_acquire_semaphore() : g_acquired;
     const uint64_t acquire_start = ft::enabled() ? plat::monotonic_ns() : 0;
@@ -1153,15 +1298,39 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
     // still waited on it (VUID-vkQueueSubmit-pSignalSemaphores-00067). NX_SHARED_PRESENT_SEMAPHORE=1: as before.
     static const bool shared_sem = std::getenv("NX_SHARED_PRESENT_SEMAPHORE") != nullptr;
     VkSemaphore rendered = async_gpu() || !shared_sem ? frame_rendered_semaphore(index) : g_rendered;
+    const uint64_t pres_ll_id = (ll_on && g_nv_reflex) ? g_ll_frame_id : 0;
+    if (pres_ll_id && p_vkSetLatencyMarkerNV) {
+        VkSetLatencyMarkerInfoNV m{VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV};
+        m.presentID = pres_ll_id;
+        m.marker = VK_LATENCY_MARKER_PRESENT_START_NV;
+        p_vkSetLatencyMarkerNV(g_device, g_swapchain, &m);
+    }
     if (async_gpu())  // the blit's fence is not waited for (vkQueuePresentKHR waits on `rendered`); a dumped frame is
-        frame_submit(acquired, rendered, {}, dump);
+        frame_submit(acquired, rendered, {}, dump, pres_ll_id);
     else
-        end_and_wait(acquired, rendered);
+        end_and_wait(acquired, rendered, pres_ll_id);
     if (dump && due) frame_dump_write(*shown, presents);
     if (dump && want_shot) screenshot_write_png(*shown);
     if (due) debug_dump_textures(presents);
     timer.paced_ns += pace_present_now();
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    VkPresentIdKHR pid{VK_STRUCTURE_TYPE_PRESENT_ID_KHR};
+    if (pres_ll_id) {
+        pid.swapchainCount = 1;
+        pid.pPresentIds = &pres_ll_id;
+        pi.pNext = &pid;
+    }
+    if (ll_on && g_amd_antilag && p_vkAntiLagUpdateAMD) {
+        g_antilag_active_sent = true;
+        VkAntiLagPresentationInfoAMD al_pi{VK_STRUCTURE_TYPE_ANTI_LAG_PRESENTATION_INFO_AMD};
+        al_pi.stage = VK_ANTI_LAG_STAGE_PRESENT_AMD;
+        al_pi.frameIndex = g_ll_frame_id;
+        VkAntiLagDataAMD data{VK_STRUCTURE_TYPE_ANTI_LAG_DATA_AMD};
+        data.mode = VK_ANTI_LAG_MODE_ON_AMD;
+        data.maxFPS = uint32_t(std::max(0, frame_cap()));
+        data.pPresentationInfo = &al_pi;
+        p_vkAntiLagUpdateAMD(g_device, &data);
+    }
     pi.waitSemaphoreCount = 1;
     pi.pWaitSemaphores = &rendered;
     pi.swapchainCount = 1;
@@ -1169,11 +1338,43 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
     pi.pImageIndices = &index;
     const uint64_t present_start = ft::enabled() ? plat::monotonic_ns() : 0;
     r = p_vkQueuePresentKHR(g_queue, &pi);
+    if (pres_ll_id && p_vkSetLatencyMarkerNV) {
+        VkSetLatencyMarkerInfoNV m{VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV};
+        m.presentID = pres_ll_id;
+        m.marker = VK_LATENCY_MARKER_PRESENT_END_NV;
+        p_vkSetLatencyMarkerNV(g_device, g_swapchain, &m);
+    }
+    if (ll_on && g_nv_reflex && g_ll_sem && p_vkLatencySleepNV && p_vkWaitSemaphores_fn &&
+        (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR)) {
+        const uint64_t wait_val = ++g_ll_sem_value;
+        VkLatencySleepInfoNV lsi{VK_STRUCTURE_TYPE_LATENCY_SLEEP_INFO_NV};
+        lsi.signalSemaphore = g_ll_sem;
+        lsi.value = wait_val;
+        if (p_vkLatencySleepNV(g_device, g_swapchain, &lsi) == VK_SUCCESS) {
+            VkSemaphoreWaitInfo swi{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
+            swi.semaphoreCount = 1;
+            swi.pSemaphores = &g_ll_sem;
+            swi.pValues = &wait_val;
+            p_vkWaitSemaphores_fn(g_device, &swi, UINT64_MAX);
+        }
+    }
+    g_ll_frame_id++;
+    if (ll_on && g_nv_reflex && g_swapchain && p_vkSetLatencyMarkerNV) {
+        VkSetLatencyMarkerInfoNV m{VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV};
+        m.presentID = g_ll_frame_id;
+        m.marker = VK_LATENCY_MARKER_SIMULATION_START_NV;
+        p_vkSetLatencyMarkerNV(g_device, g_swapchain, &m);
+        m.marker = VK_LATENCY_MARKER_INPUT_SAMPLE_NV;
+        p_vkSetLatencyMarkerNV(g_device, g_swapchain, &m);
+    }
     if ((r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) && present_start) {
         const uint64_t present_ns = plat::monotonic_ns() - present_start;
         const auto& times = frame_times();
         ft::host_present(acquire_ns, present_ns, times.encode_ns, times.fence_ns);
     }
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+    early_present(r == VK_SUCCESS && !overlay::is_open() && !plat::paused() && !plat::fast_forward());
+#endif
     plat::frame_presented();  // cores, CPU time, present intervals (frame_stats.cpp)
     // SUBOPTIMAL re-makes the swapchain only when the surface size changed: Android returns it for every present when
     // the swapchain's transform is not the display's (a Galaxy S23 did for Hades), a rebuild per frame.

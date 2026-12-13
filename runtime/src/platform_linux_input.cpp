@@ -134,6 +134,8 @@ void apply_settings(const overlay::Settings& s, bool persist) {
     nvn::set_shadow_scale(s.shadow_scale);
     nvn::set_vsync(s.vsync);
     nvn::set_frame_cap(s.frame_cap);
+    nvn::set_low_latency(s.low_latency);
+    nvn::set_early_submit(s.early_submit);
     nvn::set_hdr(s.hdr != 0, s.hdr_peak, s.hdr_paper_white, s.hdr_highlights, s.hdr_highlight_start);
     nvn::set_hdr_sdr_eotf(s.hdr_sdr_eotf);
     nvn::set_hdr_grading(s.hdr_exposure, s.hdr_contrast, s.hdr_shadows, s.hdr_saturation, s.hdr_highlight_saturation);

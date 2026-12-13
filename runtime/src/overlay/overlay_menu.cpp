@@ -1633,6 +1633,27 @@ void controls(MenuContext& c, const Labels& l) {
                           kDefaults.pad_right_deadzones[size_t(edit_slot)], "%d%%", dz_r_desc))
             settings_changed(true);
     }
+    constexpr const char* pointerLabel[] = {
+        "Show/hide game pointer", "Mostra/nascondi puntatore di gioco", "Spielzeiger ein-/ausblenden",
+        "Afficher/masquer le pointeur du jeu", "Mostrar/ocultar puntero del juego", "게임 포인터 표시/숨기기",
+        "ゲーム内ポインター表示切替", "إظهار أو إخفاء مؤشر اللعبة", "Показать/скрыть указатель игры",
+        "Oyun işaretçisini göster/gizle", "Spelaanwijzer tonen/verbergen", "显示/隐藏游戏指针", "顯示/隱藏遊戲指標"
+    };
+    constexpr const char* pointerHelp[] = {
+        "Player 1 only. Hiding the pointer restores camera control. Press again to restore the pointer. The selected button replaces its usual action.",
+        "Solo per il giocatore 1. Nascondi il puntatore per controllare la telecamera. Premi di nuovo per mostrarlo. Il pulsante sostituisce la sua azione normale.",
+        "Nur Spieler 1. Ausblenden aktiviert die Kamera. Erneut drücken zum Einblenden. Ersetzt die normale Taste.",
+        "Joueur 1 uniquement. Masquez le pointeur pour contrôler la caméra. Appuyez à nouveau pour le rétablir. Remplace la commande habituelle.",
+        "Solo jugador 1. Oculta el puntero para controlar la cámara. Pulsa de nuevo para mostrarlo. Sustituye la acción habitual.",
+        "1P 전용. 숨기면 카메라를 조작합니다. 다시 누르면 표시됩니다. 기존 버튼 동작을 대체합니다.",
+        "1P専用。非表示中はカメラを操作できます。もう一度押すと再表示されます。元のボタン操作を置き換えます。",
+        "للاعب الأول فقط. أخفِ المؤشر للتحكم بالكاميرا واضغط مجددًا لإظهاره. يحل محل وظيفة الزر المعتادة.",
+        "Только игрок 1. Скройте указатель для управления камерой. Нажмите снова для показа. Заменяет обычное действие кнопки.",
+        "Yalnızca 1. oyuncu. Gizliyken kamera kontrol edilir. Tekrar basınca gösterilir. Düğmenin normal işlevini değiştirir.",
+        "Alleen speler 1. Verberg de aanwijzer om de camera te bedienen. Druk opnieuw om hem te tonen. Vervangt de normale knopfunctie.",
+        "仅玩家 1。隐藏指针后可控制镜头。再次按下可显示指针。将替换按键原有功能。",
+        "僅玩家 1。隱藏指標後可控制鏡頭。再次按下可顯示指標。將取代按鍵原有功能。"
+    };
     std::array<std::string, 4> face_labels;
     const char* physical[kControlCount];
     for (size_t i = 0; i < kControlCount; ++i) physical[i] = kPhysical[i];
@@ -1660,6 +1681,11 @@ void controls(MenuContext& c, const Labels& l) {
             settings_changed(true);
         }
     }
+    const char* toggleChoices[kControlCount + 1] = {"—"};
+    for (size_t i = 0; i < kControlCount; ++i) toggleChoices[i + 1] = physical[i];
+    if (rows::choice(pointerLabel[lang], &s.pointer_buttons[size_t(edit_slot)], toggleChoices,
+                     int(kControlCount + 1), 11, pointerHelp[lang]))
+        settings_changed(true);
     rows::section(kHeaders[lang][0]);
     {
         constexpr const char* kMoveText[13][5] = {
@@ -1738,9 +1764,10 @@ void controls(MenuContext& c, const Labels& l) {
         rows::section(kHotkeyText[lang][0]);
         for (size_t h = 0; h < kHotkeyCount; ++h) {
             char id[128];
-            std::snprintf(id, sizeof id, "%s###hotkey%zu", kHotkeyText[lang][1 + h], h);
+            std::snprintf(id, sizeof id, "%s###hotkey%zu", h == 5 ? pointerLabel[lang] : kHotkeyText[lang][1 + h], h);
             const bool waiting = c.capture_action == int(kControlCount + h);
-            const char* name = waiting ? t.press_key : c.host.key_name ? c.host.key_name(s.hotkey_bindings[h]) : "?";
+            const int key = s.hotkey_bindings[h] ? s.hotkey_bindings[h] : c.host.default_hotkey_bindings[h];
+            const char* name = waiting ? t.press_key : c.host.key_name ? c.host.key_name(key) : "?";
             if (rows::action(id, name, kHotkeyText[lang][6], true, waiting))
                 c.capture_action = int(kControlCount + h);
         }
@@ -1784,6 +1811,7 @@ void controls(MenuContext& c, const Labels& l) {
             s.mouse_camera_button = kDefaults.mouse_camera_button;
             s.mouse_sensitivity = kDefaults.mouse_sensitivity;
             s.pointer_sensitivity = kDefaults.pointer_sensitivity;
+            s.pointer_buttons = kDefaults.pointer_buttons;
             s.rumble = kDefaults.rumble;
             s.pad_left_deadzones = kDefaults.pad_left_deadzones;
             s.pad_right_deadzones = kDefaults.pad_right_deadzones;

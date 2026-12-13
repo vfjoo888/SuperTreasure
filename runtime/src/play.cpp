@@ -120,6 +120,7 @@ struct Button {
     int32_t lx, ly;
 };
 const Button kButtons[] = {
+    {"POINTER", kTogglePointer, 0, 0},
     {"A", kA, 0, 0},           {"B", kB, 0, 0},           {"X", kX, 0, 0},
     {"Y", kY, 0, 0},           {"L", kL, 0, 0},           {"R", kR, 0, 0},
     {"ZL", kZL, 0, 0},         {"ZR", kZR, 0, 0},         {"PLUS", kPlus, 0, 0},

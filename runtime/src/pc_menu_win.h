@@ -8,7 +8,7 @@
 namespace nx::plat {
 
 constexpr size_t kPcControlCount = 16;
-constexpr size_t kPcHotkeyCount = 5;
+constexpr size_t kPcHotkeyCount = 6;
 constexpr size_t kPcMoveCount = 4;
 
 enum PcControl : size_t {
@@ -55,6 +55,8 @@ struct PcMenuState {
     bool mouse_camera = false;
     int mouse_camera_button = 1;
     int mouse_sensitivity = 100;
+    // 0 disables the binding, 1..16 select the physical button.
+    std::array<int, 4> pointer_buttons{11, 11, 11, 11};
     int pointer_sensitivity = 100;
     bool cheat_99_lives = false;
     bool cheat_999_flower_coins = false;
@@ -102,7 +104,7 @@ struct PcMenuState {
     };
     std::array<int, kPcControlCount> controller_bindings{};
     uint32_t controller_custom_mask = 0;
-    std::array<int, kPcHotkeyCount> hotkey_bindings = {VK_F1, VK_F2, VK_F11, VK_TAB, VK_F3};
+    std::array<int, kPcHotkeyCount> hotkey_bindings = {VK_F1, VK_F2, VK_F11, VK_TAB, VK_F3, VK_F6};
     std::array<int, kPcMoveCount> keyboard_move_bindings = {'W', 'S', 'A', 'D'};
     int title_quit_button = PcMinus;
 };

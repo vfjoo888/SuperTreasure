@@ -404,6 +404,7 @@ static std::atomic<bool> g_mouse_right_down{false};
 static std::atomic<int> g_keyboard_player{0};
 static std::atomic<bool> g_raw_mouse_registered{false};
 static std::atomic<int> g_button_icons{0};
+static std::array<std::atomic<int>, 4> g_pointer_buttons{{{11}, {11}, {11}, {11}}};
 static std::array<std::atomic<int>, 4> g_pad_left_deadzone{{{16}, {16}, {16}, {16}}};
 static std::array<std::atomic<int>, 4> g_pad_right_deadzone{{{16}, {16}, {16}, {16}}};
 static std::atomic<int> g_controller_preset{0};
@@ -411,7 +412,7 @@ static std::array<std::array<std::atomic<int>, kPcControlCount>, 4> g_device_bin
 static std::atomic<IXAudio2MasteringVoice*> g_master_voice{nullptr};
 static std::array<std::atomic<int>, kPcControlCount> g_keyboard_bindings{};
 static std::array<std::atomic<int>, kPcControlCount> g_controller_bindings{};
-static std::array<std::atomic<int>, kPcHotkeyCount> g_hotkey_bindings{{{VK_F1}, {VK_F2}, {VK_F11}, {VK_TAB}, {VK_F3}}};
+static std::array<std::atomic<int>, kPcHotkeyCount> g_hotkey_bindings{{{VK_F1}, {VK_F2}, {VK_F11}, {VK_TAB}, {VK_F3}, {VK_F6}}};
 static std::array<std::atomic<int>, kPcMoveCount> g_keyboard_move_bindings{{{'W'}, {'S'}, {'A'}, {'D'}}};
 static std::atomic<bool> g_pause_in_background{false};
 static std::atomic<bool> g_ignore_pad_in_background{false};
@@ -444,6 +445,7 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.mouse_camera = s.mouse_camera;
     o.mouse_sensitivity = s.mouse_sensitivity;
     o.pointer_sensitivity = s.pointer_sensitivity;
+    o.pointer_buttons = s.pointer_buttons;
     o.cheat_99_lives = s.cheat_99_lives;
     o.cheat_999_flower_coins = s.cheat_999_flower_coins;
     o.cheat_invincible = s.cheat_invincible;
@@ -485,6 +487,7 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.mouse_camera = o.mouse_camera;
     s.mouse_sensitivity = o.mouse_sensitivity;
     s.pointer_sensitivity = o.pointer_sensitivity;
+    s.pointer_buttons = o.pointer_buttons;
     s.cheat_99_lives = o.cheat_99_lives;
     s.cheat_999_flower_coins = o.cheat_999_flower_coins;
     s.cheat_invincible = o.cheat_invincible;
@@ -615,6 +618,7 @@ static void apply_input_bindings(const PcMenuState& state) {
     nx::pad_pointer.set_sensitivity(state.pointer_sensitivity);
     g_button_icons.store(std::clamp(state.button_icons, 0, 3));
     for (size_t slot = 0; slot < 4; ++slot) {
+        g_pointer_buttons[slot] = state.pointer_buttons[slot];
         g_pad_left_deadzone[slot].store(std::clamp(state.pad_left_deadzones[slot], 0, 34), std::memory_order_relaxed);
         g_pad_right_deadzone[slot].store(std::clamp(state.pad_right_deadzones[slot], 0, 34), std::memory_order_relaxed);
     }
@@ -699,6 +703,7 @@ static void write_pc_settings_file(const std::filesystem::path& path, const PcMe
          << "\ncheat_yoshi_damage=" << s.cheat_yoshi_damage << '\n';
     for (size_t slot = 0; slot < 4; ++slot) {
         file << "player_device_" << slot << '=' << s.player_devices[slot] << '\n';
+        file << "pointer_button_" << slot << '=' << s.pointer_buttons[slot] << '\n';
         file << "pad_deadzone_l_" << slot << '=' << std::clamp(s.pad_left_deadzones[slot], 0, 34) << '\n';
         file << "pad_deadzone_r_" << slot << '=' << std::clamp(s.pad_right_deadzones[slot], 0, 34) << '\n';
         if (slot) {
@@ -857,6 +862,8 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
                 state.player_devices[size_t(index)] = binding;
             else if (std::sscanf(line.c_str(), "pad_preset_%d=%d", &slot, &binding) == 2 && slot > 0 && slot < 4)
                 state.pad_presets[size_t(slot)] = std::clamp(binding, 0, 1);
+            else if (std::sscanf(line.c_str(), "pointer_button_%d=%d", &slot, &binding) == 2 && slot >= 0 && slot < 4)
+                state.pointer_buttons[size_t(slot)] = std::clamp(binding, 0, 16);
             else if (std::sscanf(line.c_str(), "pad_deadzone_l_%d=%d", &slot, &binding) == 2 && slot >= 0 && slot < 4)
                 state.pad_left_deadzones[size_t(slot)] = std::clamp(binding, 0, 34);
             else if (std::sscanf(line.c_str(), "pad_deadzone_r_%d=%d", &slot, &binding) == 2 && slot >= 0 && slot < 4)
@@ -1721,6 +1728,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
                     toggle_fullscreen(h);
                     return 0;
                 }
+                if (w == WPARAM(g_hotkey_bindings[5].load()) && !(l & (1ll << 30)) &&
+                    !overlay::wants_keyboard() && !pc_menu_open() && nx::native_pointer_ready.load()) {
+                    nx::pad_pointer.toggle_visibility();
+                    return 0;
+                }
                 if (w == WPARAM(g_hotkey_bindings[4].load(std::memory_order_relaxed)) && !(l & (1ll << 30))) {
                     g_cursor_forced_visible.store(!g_cursor_forced_visible.load(std::memory_order_relaxed), std::memory_order_relaxed);
                     return 0;
@@ -2206,6 +2218,8 @@ static void apply_controller_input(size_t slot, const ControllerInput& in, PadSt
         const int bind = g_device_bindings[slot][action].load();
         if (bind >= 0 && bind < int(kPcControlCount) && in.down[bind]) out.buttons |= kPadActionBits[action];
     }
+    const int toggle = g_pointer_buttons[slot].load() - 1;
+    if (toggle >= 0 && toggle < int(kPcControlCount) && in.down[toggle]) out.buttons |= kTogglePointer;
     out.lx = in.lx, out.ly = in.ly;
     map_right_stick(out, in.rx, in.ry, g_pad_right_deadzone[slot].load(std::memory_order_relaxed));
 }
@@ -2423,6 +2437,15 @@ static PlayerInputs sample_players_uncached() {
             }
         }
     }
+    // Reserve the shortcut only on the controller assigned to player one.
+    if (result.slots[0] >= 0 && (result.players[0].buttons & kTogglePointer) &&
+        nx::native_pointer_ready.load() && !overlay::is_open()) {
+        const int slot = result.slots[0];
+        const int toggle = g_pointer_buttons[slot].load() - 1;
+        for (size_t a = 0; a < kPcControlCount; ++a)
+            if (g_device_bindings[slot][a].load() == toggle) result.players[0].buttons &= ~kPadActionBits[a];
+    }
+    for (size_t i = 1; i < 4; ++i) result.players[i].buttons &= ~kTogglePointer;
     g_keyboard_player.store(result.keyboard_player, std::memory_order_relaxed);
     // Player lights: each device shows the player its controller plays as (Joy-Cons, Pro Controllers)
     {
@@ -2626,8 +2649,8 @@ void read_pad_player(unsigned player, PadState& p) {
                 RECT cr{};
                 if (mouse_camera_can_toggle() && !cam_btn_zero && g_window && GetClientRect(g_window, &cr) &&
                     cr.right > cr.left && cr.bottom > cr.top) {
-                    const int px = std::clamp(g_mouse_x.load(std::memory_order_relaxed) * 1280 / (cr.right - cr.left), 0, 1279);
-                    const int py = std::clamp(g_mouse_y.load(std::memory_order_relaxed) * 720 / (cr.bottom - cr.top), 0, 719);
+                    const int px = std::clamp<int>(g_mouse_x.load(std::memory_order_relaxed) * 1280 / (cr.right - cr.left), 0, 1279);
+                    const int py = std::clamp<int>(g_mouse_y.load(std::memory_order_relaxed) * 720 / (cr.bottom - cr.top), 0, 719);
                     nx::pad_pointer.set_mouse(true, px, py, g_mouse_left_down.load(std::memory_order_relaxed));
                 } else {
                     nx::pad_pointer.set_mouse(false);

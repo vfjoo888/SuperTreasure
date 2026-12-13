@@ -71,13 +71,14 @@ constexpr uint64_t kActionBits[overlay::kControlCount] = {
 };
 
 std::atomic<bool> g_fast_forward{false};  // fast-forward hotkey held (sampled on the main thread)
-std::array<std::atomic<int>, overlay::kHotkeyCount> g_hotkey_bindings{{{SDL_SCANCODE_F1}, {SDL_SCANCODE_F2}, {SDL_SCANCODE_F11}, {SDL_SCANCODE_TAB}, {SDL_SCANCODE_F3}}};
+std::array<std::atomic<int>, overlay::kHotkeyCount> g_hotkey_bindings{{{SDL_SCANCODE_F1}, {SDL_SCANCODE_F2}, {SDL_SCANCODE_F11}, {SDL_SCANCODE_TAB}, {SDL_SCANCODE_F3}, {SDL_SCANCODE_F6}}};
 std::array<std::atomic<int>, overlay::kMoveCount> g_keyboard_move_bindings{{{SDL_SCANCODE_W}, {SDL_SCANCODE_S}, {SDL_SCANCODE_A}, {SDL_SCANCODE_D}}};
 // The open gamepad: sampled on the main thread, rumbled from the game's (both under g_gamepad_lock).
 std::mutex g_gamepad_lock;
 std::array<SDL_Gamepad*, 4> g_gamepads{};
 std::array<std::atomic<uint64_t>, 4> g_pending_rumble{};
 std::atomic<int> g_rumble_strength{100};  // percent
+std::array<std::atomic<int>, 4> g_pointer_buttons{{{11}, {11}, {11}, {11}}};
 std::array<std::atomic<int>, 4> g_pad_left_deadzone{{{16}, {16}, {16}, {16}}};
 std::array<std::atomic<int>, 4> g_pad_right_deadzone{{{16}, {16}, {16}, {16}}};
 std::atomic<bool> g_window_focused{true};
@@ -138,6 +139,7 @@ void apply_settings(const overlay::Settings& s, bool persist) {
     nvn::set_hdr_grading(s.hdr_exposure, s.hdr_contrast, s.hdr_shadows, s.hdr_saturation, s.hdr_highlight_saturation);
     g_rumble_strength = std::clamp(s.rumble, 0, 100);
     for (size_t slot = 0; slot < 4; ++slot) {
+        g_pointer_buttons[slot] = s.pointer_buttons[slot];
         g_pad_left_deadzone[slot] = std::clamp(s.pad_left_deadzones[slot], 0, 34);
         g_pad_right_deadzone[slot] = std::clamp(s.pad_right_deadzones[slot], 0, 34);
     }
@@ -474,7 +476,7 @@ void load_player_settings() {
     };
     host.key_name = key_name;
     for (size_t a = 0; a < overlay::kControlCount; ++a) host.default_keyboard_bindings[a] = keys[a];
-    const int hotkeys[overlay::kHotkeyCount] = {SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F11, SDL_SCANCODE_TAB, SDL_SCANCODE_F3};
+    const int hotkeys[overlay::kHotkeyCount] = {SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F11, SDL_SCANCODE_TAB, SDL_SCANCODE_F3, SDL_SCANCODE_F6};
     for (size_t h = 0; h < overlay::kHotkeyCount; ++h) host.default_hotkey_bindings[h] = hotkeys[h];
     const int moves[overlay::kMoveCount] = {SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D};
     for (size_t m = 0; m < overlay::kMoveCount; ++m) host.default_keyboard_move_bindings[m] = moves[m];
@@ -551,6 +553,11 @@ bool handle_event(const SDL_Event& e) {
                     std::lock_guard lk(g_settings_lock);
                     g_settings.fullscreen = full;
                     overlay::sync(g_settings);
+                    return true;
+                }
+                if (sc == g_hotkey_bindings[5].load() && !overlay::wants_keyboard() &&
+                    nx::native_pointer_ready.load()) {
+                    nx::pad_pointer.toggle_visibility();
                     return true;
                 }
                 if (sc == g_hotkey_bindings[4].load(std::memory_order_relaxed)) {
@@ -668,6 +675,8 @@ void sample_input() {
         down[overlay::PhyTriggerR] = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 12000;
         for (size_t a = 0; a < overlay::kControlCount; ++a)
             if (down[std::clamp(g_pad_binding[slot][a].load(), 0, int(overlay::kControlCount) - 1)]) q.buttons |= kActionBits[a];
+        const int toggle = g_pointer_buttons[slot].load() - 1;
+        if (toggle >= 0 && toggle < int(overlay::kControlCount) && down[toggle]) q.buttons |= kTogglePointer;
         const int dz_l = (std::clamp(g_pad_left_deadzone[slot].load(std::memory_order_relaxed), 0, 34) * kStickMax) / 100;
         auto axis = [&](SDL_GamepadAxis a, bool invert, int dz) {
             const int raw = SDL_GetGamepadAxis(pad, a);
@@ -814,6 +823,15 @@ void sample_input() {
             touch.y = std::clamp(int(my * 720 / h), 0, 719);
         }
     }
+    // Reserve the shortcut only on the controller assigned to player one.
+    if (player_slots[0] >= 0 && (players[0].buttons & kTogglePointer) &&
+        nx::native_pointer_ready.load() && !overlay::is_open()) {
+        const int slot = player_slots[0];
+        const int toggle = g_pointer_buttons[slot].load() - 1;
+        for (size_t a = 0; a < overlay::kControlCount; ++a)
+            if (g_pad_binding[slot][a].load() == toggle) players[0].buttons &= ~kActionBits[a];
+    }
+    for (size_t i = 1; i < 4; ++i) players[i].buttons &= ~kTogglePointer;
     p = players[0];
     std::lock_guard lk(g_pad_lock);
     g_touch = touch;

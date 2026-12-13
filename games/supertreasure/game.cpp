@@ -681,6 +681,7 @@ bool install_hook(const LoadedModule* lm, uint64_t off, Fn hook, Fn& orig) {
 Fn orig_assist_update{}, orig_cursor_visible{}, orig_pad_hold_zr{}, orig_cursor_bounds{}, orig_check_touch_flag{};
 Fn orig_send_msg_touch_assist{}, orig_send_msg_touch_assist_trig{}, orig_send_msg_touch_stroke{},
     orig_send_msg_screen_point_target{};
+Fn disappear_pointer{};
 thread_local PointerSnapshot assist_pointer{};
 
 void hook_assist_update(CPU& c) {
@@ -690,6 +691,17 @@ void hook_assist_update(CPU& c) {
     if (native_pointer_ready.load() && valid_ptr(c.x[0]) && ld<int32_t>(c.x[0] + 0xd4) == 1)
         assist_pointer = pad_pointer.snapshot();
     const auto director = c.x[0];
+    if (assist_pointer.hidden && disappear_pointer) {
+        // Use the game's own forced disappearance so both the layout and
+        // the 3D actor go away. Do not change the stage's enable flags.
+        const auto info = ld<uint64_t>(director + 0x30);
+        if (valid_ptr(info)) st<uint8_t>(info, 0);
+        st<int32_t>(director + 0x68, 0);
+        if (valid_ptr(ld<uint64_t>(director + 0x28)) && ld<uint32_t>(director + 0xd0) < 2)
+            disappear_pointer(c);
+        assist_pointer = previous;
+        return;
+    }
     orig_assist_update(c);
     static const bool trace = std::getenv("NX_TRACE_POINTER") != nullptr;
     if (trace && valid_ptr(director)) {
@@ -792,6 +804,8 @@ void hook_send_msg_screen_point_target(CPU& c) {
 
 void install_pointer_hooks(const LoadedModule* lm) {
     // Captain Toad 1.4.2
+    if (lm && lm->info->text_size > 0x129280)
+        disappear_pointer = lm->table[0x129280 / 4]; // DrcAssistDirector::disappearTouchPointer
     const bool ready = install_hook(lm, 0x1279f0, hook_assist_update, orig_assist_update) &&
                        install_hook(lm, 0x27ddb0, hook_cursor_visible, orig_cursor_visible) &&
                        install_hook(lm, 0x277070, hook_pad_hold_zr, orig_pad_hold_zr) &&

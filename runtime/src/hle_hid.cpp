@@ -82,6 +82,7 @@ PadState read(unsigned player = 0) {
     if (blocked) p = {};
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
     if (player == 0 && native_pointer_ready.load()) pad_pointer.update(p, monotonic_ns(), blocked);
+    p.buttons &= ~kTogglePointer;
 #endif
     // Stick directions as buttons, like the hid sysmodule reports them.
     constexpr int32_t t = kStickMax / 2;
@@ -537,10 +538,9 @@ bool write_touch_state(uint64_t addr, bool& was_down) {
     st<int64_t>(addr, int64_t(++g_sampling));
     TouchPoint tp{};
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
-    if (!overlay::is_open() && !overlay::wants_keyboard() && !read_touch(tp)) {
-        const auto cursor = pad_pointer.snapshot();
-        if (cursor.down) tp = {true, cursor.x, cursor.y};
-    }
+    const auto cursor = pad_pointer.snapshot();
+    if (!cursor.hidden && !overlay::is_open() && !overlay::wants_keyboard() && !read_touch(tp) && cursor.down)
+        tp = {true, cursor.x, cursor.y};
 #endif
     if (tp.down) {
         st<int32_t>(addr + 8, 1);  // count = 1

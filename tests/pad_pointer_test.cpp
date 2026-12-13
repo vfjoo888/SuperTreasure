@@ -58,4 +58,28 @@ int main() {
     cursor.set_mouse(false);
     s = cursor.snapshot();
     if (!s.active || s.down || s.x || s.y) return 15;
+    p = poll(kTogglePointer, kStickMax);
+    s = cursor.snapshot();
+    if (!s.hidden || s.active || s.down || p.buttons || p.rx != kStickMax) return 16;
+    poll(kTogglePointer, kStickMax);
+    if (!cursor.snapshot().hidden) return 17;
+    poll(0);
+    poll(kTogglePointer | kZR);
+    s = cursor.snapshot();
+    if (s.hidden || !s.active || s.down || s.x || s.y) return 18;
+    poll(0);
+    poll(kZR);
+    if (!cursor.snapshot().down) return 19;
+    cursor.toggle_visibility();
+    cursor.set_mouse(true, 400, 123, true);
+    if (!cursor.snapshot().hidden || cursor.snapshot().down) return 20;
+    cursor.toggle_visibility();
+    if (cursor.snapshot().down || cursor.snapshot().x != 400) return 21;
+    cursor.set_mouse(false);
+    poll(0);
+    poll(kStickR);
+    poll(0);
+    cursor.toggle_visibility();
+    cursor.toggle_visibility();
+    if (cursor.snapshot().active || cursor.snapshot().hidden) return 22;
 }

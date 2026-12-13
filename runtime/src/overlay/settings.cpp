@@ -127,6 +127,8 @@ bool load_settings(const std::string& path, Settings& s) {
                 s.player_devices[size_t(index)] = binding;
             else if (std::sscanf(l, "pad_preset_%d=%d", &slot, &binding) == 2 && slot > 0 && slot < 4)
                 s.pad_presets[size_t(slot)] = std::clamp(binding, 0, 1);
+            else if (std::sscanf(l, "pointer_button_%d=%d", &slot, &binding) == 2 && slot >= 0 && slot < 4)
+                s.pointer_buttons[size_t(slot)] = std::clamp(binding, 0, 16);
             else if (std::sscanf(l, "pad_deadzone_l_%d=%d", &slot, &binding) == 2 && slot >= 0 && slot < 4)
                 s.pad_left_deadzones[size_t(slot)] = std::clamp(binding, 0, 34);
             else if (std::sscanf(l, "pad_deadzone_r_%d=%d", &slot, &binding) == 2 && slot >= 0 && slot < 4)
@@ -201,6 +203,7 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\nhdr_saturation=" << s.hdr_saturation << "\nhdr_highlight_saturation=" << s.hdr_highlight_saturation << '\n';
     for (size_t slot = 0; slot < 4; ++slot) {
         f << "player_device_" << slot << '=' << s.player_devices[slot] << '\n';
+        f << "pointer_button_" << slot << '=' << s.pointer_buttons[slot] << '\n';
         f << "pad_deadzone_l_" << slot << '=' << std::clamp(s.pad_left_deadzones[slot], 0, 34) << '\n';
         f << "pad_deadzone_r_" << slot << '=' << std::clamp(s.pad_right_deadzones[slot], 0, 34) << '\n';
         if (slot) {

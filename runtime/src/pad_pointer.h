@@ -12,6 +12,7 @@ struct PointerSnapshot {
     bool active = false;
     bool down = false;
     int x = 640, y = 360;
+    bool hidden = false;
 };
 
 // Player one's stick position, shared by the HID and game update threads.
@@ -21,7 +22,15 @@ class PadPointer {
     float x = 640, y = 360;
     uint64_t last = 0;
     std::atomic<int> sensitivity_{100};
-    bool held = false, block_trigger = false;
+    bool held = false, block_trigger = false, toggle_held = false;
+    bool block_mouse = false;
+    void toggle_locked() {
+        state.hidden = !state.hidden;
+        state.down = false;
+        block_mouse = mouse_down_;
+        block_trigger = state.active;
+        last = 0;
+    }
     bool mouse_active_ = false, mouse_down_ = false;
     int mouse_x_ = 640, mouse_y_ = 360;
 
@@ -34,9 +43,15 @@ public:
         return sensitivity_.load(std::memory_order_relaxed);
     }
 
+    void toggle_visibility() {
+        std::lock_guard guard(lock);
+        toggle_locked();
+    }
+
     void set_mouse(bool active, int x_px = 640, int y_px = 360, bool down_now = false) {
         std::lock_guard guard(lock);
         mouse_active_ = active;
+        if (!active || !down_now) block_mouse = false;
         if (active) {
             mouse_x_ = std::clamp(x_px, 0, 1279);
             mouse_y_ = std::clamp(y_px, 0, 719);
@@ -48,13 +63,18 @@ public:
 
     PointerSnapshot snapshot() {
         std::lock_guard guard(lock);
-        if (mouse_active_) return {true, mouse_down_, mouse_x_, mouse_y_};
+        if (state.hidden) return {false, false, state.x, state.y, true};
+        if (mouse_active_) return {true, mouse_down_ && !block_mouse, mouse_x_, mouse_y_};
         return state;
     }
 
     void update(plat::PadState& pad, uint64_t now, bool blocked) {
         using namespace plat;
         std::lock_guard guard(lock);
+        const bool toggle = pad.buttons & kTogglePointer;
+        pad.buttons &= ~kTogglePointer;
+        if (!blocked && toggle && !toggle_held) toggle_locked();
+        toggle_held = blocked || toggle;
         const bool click = pad.buttons & kStickR;
         const bool trigger = pad.buttons & kZR;
         if (blocked) {
@@ -62,6 +82,13 @@ public:
             last = 0;
             block_trigger = state.active;
             held = true;
+            return;
+        }
+        if (state.hidden) {
+            held = click;
+            pad.buttons &= ~kStickR;
+            if (block_trigger) pad.buttons &= ~kZR;
+            if (!trigger) block_trigger = false;
             return;
         }
         if (click && !held) {

@@ -13,6 +13,8 @@ int main() {
     s.player_devices = {3, 2, 4, 1};
     s.keyboard_separate = true;
     s.button_icons = 3;
+    s.pointer_buttons = {0, 3, 11, 16};
+    s.hotkey_bindings[5] = 65;
     s.pad_custom_mask[1] = 1u << o::CtlA;
     s.pad_bindings[1][o::CtlA] = o::PhyNorth;
     s.controller_custom_mask = 1u << o::CtlA;
@@ -23,6 +25,7 @@ int main() {
     assert(o::load_settings(path.string(), loaded));
     assert(loaded.player_devices == s.player_devices && loaded.keyboard_separate);
     assert(loaded.button_icons == 3);
+    assert(loaded.pointer_buttons == s.pointer_buttons && loaded.hotkey_bindings[5] == 65);
     assert(loaded.hdr == 1 && loaded.hdr_peak == 1200 && loaded.hdr_paper_white == 250);
     assert(loaded.hdr_highlights == 0 && loaded.hdr_highlight_start == 175);
     assert(o::controller_binding_for_slot(loaded, 0, o::CtlA) == o::PhyWest);

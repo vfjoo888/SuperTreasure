@@ -20,6 +20,7 @@
 #include "overlay/overlay_ui.h"
 #include "nextendo_client.h"
 #include "platform.h"
+#include "stereo/stereo.h"
 #include "svc_am.h"
 #include "user_profiles.h"
 
@@ -1133,6 +1134,44 @@ void hdr_rows(Settings& s, int lang) {
 }
 #endif
 
+// Stereoscopic 3D (docs/STEREO3D.md): live, saved to stereo3d.ini.
+void stereo_rows() {
+    namespace st = nx::stereo;
+    st::Settings s = st::get();
+    bool changed = false;
+    rows::section("Stereoscopic 3D");
+    const char* modes[] = {"Off", "Side-by-side (half)", "Over/under (half)", "LeiaSR / SpatialLabs / Odyssey 3D",
+                           "Side-by-side (full)", "Over/under (full)"};
+    char leia_desc[512];
+    std::snprintf(leia_desc, sizeof leia_desc,
+                  "Draws the game twice, once per eye, each from its own camera.\n"
+                  "Half side-by-side and over/under suit 3D TVs, projectors and VR video players; the full modes keep "
+                  "each eye's aspect ratio. LeiaSR weaves both eyes for an Acer SpatialLabs, Samsung Odyssey 3D or other "
+                  "LeiaSR display, using the runtime installed with the display's software (or SimulatedRealityCore.dll, "
+                  "SimulatedRealityDirectX.dll and their DLLs next to the game, when that software is not installed).%s%s",
+                  s.mode == st::kLeiaSR ? "\n\nLeiaSR: " : "", s.mode == st::kLeiaSR ? st::leia_status() : "");
+    changed |= rows::choice("3D mode", &s.mode, modes, st::kModeCount, st::kOff, leia_desc);
+    if (s.mode != st::kOff) {
+        rows::indent(1);
+        changed |= rows::integer("Depth", &s.depth, 0, 100, 1, 35, "%d%%",
+                                 "Eye separation: how far behind the screen the distance appears. 100% puts the "
+                                 "horizon 6% of the width apart.");
+        changed |= rows::integer("Convergence", &s.convergence, 10, 400, 5, 100, "%d%%",
+                                 "The distance that sits at screen depth, as a share of the camera's distance to the "
+                                 "stage. Lower pops the stage out of the screen, higher pushes it in.");
+        changed |= rows::toggle("Swap eyes", &s.swap_eyes, false,
+                                "Right eye first: for cross-eyed viewing or a display that expects it.");
+        changed |= rows::toggle("Flat menu", &s.flat_menu, true,
+                                "Draws this menu flat over the whole window while it is open, so it stays readable "
+                                "and clickable.");
+        changed |= rows::integer("Overlay depth", &s.ui_depth, -50, 50, 1, 0, "%d",
+                                 "Depth of the overlay (performance metrics, notifications) in 3D: negative in front "
+                                 "of the screen, positive behind.");
+        rows::indent(-1);
+    }
+    if (changed) st::set(s);
+}
+
 void video(MenuContext& c, const Labels& l) {
     Settings& s = c.settings;
     const int lang = std::clamp(s.language, 0, 12);
@@ -1284,6 +1323,7 @@ void video(MenuContext& c, const Labels& l) {
 #if !defined(__ANDROID__) && !defined(__APPLE__)
     hdr_rows(s, lang);
 #endif
+    stereo_rows();
     rows::section(kCommon[lang][2]);
     const char* vsync_names[] = {"On", "Fast", "Adaptive", "Off"};
     if (rows::choice(kCommon[lang][7], &s.vsync, vsync_names, 4, kDefaults.vsync, translated_desc(desc::vsync, lang))) settings_changed(true);

@@ -50,6 +50,7 @@ uint32_t g_family = 0;
 VkPhysicalDeviceMemoryProperties g_memory{};
 VkCommandPool g_pool = VK_NULL_HANDLE;
 VkCommandBuffer g_cb = VK_NULL_HANDLE;
+bool g_ext_mem_win32 = false;
 VkFence g_fence = VK_NULL_HANDLE;
 
 VkSurfaceKHR g_surface = VK_NULL_HANDLE;
@@ -232,6 +233,13 @@ bool init() {
     f13.pNext = &f12;
     f12.pNext = &f11;
     void** tail = &f11.pNext;
+#ifdef _WIN32
+    // Stereo 3D on LeiaSR displays: the weaver is Direct3D 11, its textures are imported (nvn_stereo.cpp)
+    if (has_extension(dext, "VK_KHR_external_memory_win32")) {
+        dexts.push_back("VK_KHR_external_memory_win32");
+        g_ext_mem_win32 = true;
+    }
+#endif
     if (has_extension(dext, "VK_EXT_index_type_uint8")) {
         dexts.push_back("VK_EXT_index_type_uint8");
         *tail = &fu8, tail = &fu8.pNext;
@@ -535,6 +543,7 @@ bool make_swapchain() {
         if (async_gpu()) frame_wait_all();
         p_vkDeviceWaitIdle(g_device);
         present_pass_release();
+        stereo_release();
         overlay::release();
         hdr_release();
         fsr_release();
@@ -1138,7 +1147,38 @@ uint64_t gpu_vram_bytes() {
     return total;
 }
 
-void gpu_present(uint64_t texture, const int32_t* crop) {
+bool vk_external_memory_win32() { return g_ext_mem_win32; }
+
+// Stereo 3D: the left eye's window texture copied to the left picture (nvn_stereo.cpp), on the replay thread in order.
+void gpu_stereo_capture(uint64_t texture, const int32_t* crop) {
+    std::lock_guard lk(g_gpu);
+    drain_objects();
+    if (!init()) return;
+    GpuImage* src = image_of(texture);
+    if (!src || src->layout == VK_IMAGE_LAYOUT_UNDEFINED || !begin()) return;
+    stereo_capture_record(g_cb, *src, crop);
+    if (async_gpu())
+        frame_submit(VK_NULL_HANDLE, VK_NULL_HANDLE, {}, false);
+    else
+        end_and_wait(VK_NULL_HANDLE, VK_NULL_HANDLE);
+}
+
+// LeiaSR: both eyes side by side into the texture shared with the weaver, submitted and waited for, woven by
+// Direct3D 11. Returns the woven picture (presented like a window texture), or null (then: side by side).
+static bool leia_frame(uint64_t texture, const int32_t* crop, int kind, bool* overlay_done) {
+    *overlay_done = false;
+    if (g_sc_hdr || !stereo_leia_wanted() || !stereo_leia_ready(g_window, g_sc_extent)) return false;
+    GpuImage* src = image_of(texture);
+    if (!src || src->layout == VK_IMAGE_LAYOUT_UNDEFINED || !begin()) return false;
+    const bool ok = stereo_leia_record(g_cb, *src, crop, kind, g_sc_format, overlay_done);
+    if (async_gpu())
+        frame_submit(VK_NULL_HANDLE, VK_NULL_HANDLE, {}, true);  // waited for: Direct3D reads it next
+    else
+        end_and_wait(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    return ok && stereo_leia_weave();  // (the woven picture is taken on the present's command buffer)
+}
+
+void gpu_present(uint64_t texture, const int32_t* crop, int stereo_kind) {
     thread_local bool prio_set = false;
     if (!prio_set) plat::set_thread_high_priority(), prio_set = true;
     plat::perf_hint_thread();  // the thread that presents takes part in the frame (perf_hint.cpp)
@@ -1164,6 +1204,7 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         if (async_gpu()) frame_wait_all();
         p_vkDeviceWaitIdle(g_device);
         present_pass_release();
+        stereo_release();
         overlay::release();
         hdr_release();
         fsr_release();
@@ -1181,6 +1222,7 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         if (async_gpu()) frame_wait_all();
         p_vkDeviceWaitIdle(g_device);
         present_pass_release();
+        stereo_release();
         overlay::release();
         hdr_release();
         fsr_release();
@@ -1200,6 +1242,17 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
             log("nvn/vk: Reflex low latency %s", smi.lowLatencyMode ? "on" : "off");
         g_ll_sleep_mode_on = ll_on;
     }
+    // Stereo 3D on or off: the overlay changes target (its own image <-> the swapchain images) and frees the
+    // framebuffers of the other; nothing in flight may still use them.
+    static bool stereo_was = false;
+    if ((stereo_kind != 0) != stereo_was) {
+        if (async_gpu()) frame_wait_all();
+        p_vkDeviceWaitIdle(g_device);
+        stereo_was = stereo_kind != 0;
+        if (!stereo_was) stereo_leia_shutdown();
+    }
+    bool stereo_overlay = false;
+    const bool leia = stereo_kind && leia_frame(texture, crop, stereo_kind, &stereo_overlay);
     uint32_t index = 0;
     VkSemaphore acquired = async_gpu() ? frame_acquire_semaphore() : g_acquired;
     const uint64_t acquire_start = ft::enabled() ? plat::monotonic_ns() : 0;
@@ -1210,7 +1263,7 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         return;
     }
     if (!check(r, "vkAcquireNextImageKHR") || !begin()) return;
-    GpuImage* src = image_of(texture);
+    GpuImage* src = leia ? stereo_leia_output(g_cb) : image_of(texture);
     GpuImage swap_dst;
     swap_dst.image = g_sc_images[index];
     swap_dst.format = g_sc_format;
@@ -1227,17 +1280,22 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
             p_vkCmdClearColorImage(g_cb, src->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &rr);
         }
     }
-    bool drawn = src && present_pass_record(g_cb, *src, crop, index);  // nvn_present.cpp: leaves dst PRESENT_SRC
+    // Stereo 3D (not LeiaSR, whose woven picture goes on as a window texture would): both eyes composited into dst
+    const bool stereo_drawn = stereo_kind && !leia && src &&
+                              stereo_present_record(g_cb, *src, crop, stereo_kind, dst, hdr_dst ? hdr_dst->format : g_sc_format,
+                                                    g_sc_extent, hdr_dst != nullptr, &stereo_overlay);
+    if (leia) crop = nullptr;  // the woven picture is the window's size
+    bool drawn = stereo_drawn || (src && !leia && present_pass_record(g_cb, *src, crop, index));  // leaves dst PRESENT_SRC
     // FSR 1 when the image is smaller than the window (nvn_fsr.cpp): leaves dst TRANSFER_DST, as the blit does.
     // FXAA first when on (nvn_fxaa.cpp): its output stands in for the game's image from here.
     bool aa_cropped = false;
     const uint64_t cur_frame = g_frame.load(std::memory_order_relaxed);
-    GpuImage* in = src && !drawn && !fxaa_applied_for(cur_frame)
+    GpuImage* in = src && !drawn && !leia && !fxaa_applied_for(cur_frame)
                        ? fxaa_record(g_cb, *src, g_sc_extent, crop, &aa_cropped)
                        : nullptr;
     if (!in) in = src;
     const int32_t* present_crop = aa_cropped ? nullptr : crop;
-    const bool upscaled = in && !drawn && fsr_record(g_cb, *in, dst, g_sc_extent, present_crop);
+    const bool upscaled = in && !drawn && !leia && fsr_record(g_cb, *in, dst, g_sc_extent, present_crop);
     if (in && !drawn && !upscaled) transition(g_cb, *in, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     if (!drawn) transition(g_cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     if (in && !drawn && !upscaled) {
@@ -1268,7 +1326,8 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         if (!hdr_record(g_cb, index)) transition(g_cb, swap_dst, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);  // with the overlay
     } else {
         if (!drawn) transition(g_cb, dst, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-        overlay::record(g_cb, index, g_sc_images, g_sc_format, g_sc_extent);  // the F1 menu and metrics (overlay/)
+        if (!stereo_overlay)  // (stereo: already drawn into the eyes, nvn_stereo.cpp)
+            overlay::record(g_cb, index, g_sc_images, g_sc_format, g_sc_extent);  // the F1 menu and metrics (overlay/)
     }
     static uint64_t presents = 0;
     presents++;

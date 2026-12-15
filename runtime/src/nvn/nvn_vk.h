@@ -152,6 +152,21 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
 void present_pass_release();  // its views of the swapchain images, before the swapchain is destroyed
 bool present_pass_failed();   // the pass could not be made: frames are blitted, upright
 GpuImage* present_pass_test_target();  // NX_PRESENT_TEST: an offscreen "display" for the pass (headless dumps)
+// nvn_stereo.cpp: stereoscopic 3D (stereo/stereo.h). Capture: the left eye's window texture kept. Present: both eyes
+// into `dst` (swapchain image, left PRESENT_SRC; or the HDR source); *overlay_done: the overlay is in the picture.
+bool stereo_capture_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop);
+bool stereo_present_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop, int kind, GpuImage& dst,
+                           VkFormat format, VkExtent2D extent, bool hdr, bool* overlay_done);
+void stereo_release();  // views and framebuffers of the swapchain images, before the swapchain goes
+// LeiaSR: the weaver (stereo/leiasr_win.cpp, the installed SR runtime) and the textures shared with Direct3D 11.
+bool stereo_leia_wanted();
+bool stereo_leia_ready(void* hwnd, VkExtent2D extent);
+bool stereo_leia_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop, int kind, VkFormat ui_format,
+                        bool* overlay_done);
+bool stereo_leia_weave();
+GpuImage* stereo_leia_output(VkCommandBuffer cb);
+void stereo_leia_shutdown();
+bool vk_external_memory_win32();  // VK_KHR_external_memory_win32 is enabled (LeiaSR's shared textures)
 // nvn_bc.cpp: BC textures decoded on the CPU where the GPU has no textureCompressionBC (NX_FORCE_BC_DECODE=1 anyway).
 bool bc_host_decode(uint32_t nvn_format);         // a BC format this device cannot sample (BC6H excepted)
 VkFormat bc_decoded_format(uint32_t nvn_format);  // what it is stored as instead

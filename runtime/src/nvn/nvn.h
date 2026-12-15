@@ -455,7 +455,9 @@ void worker_wait(uint64_t serial);
 uint64_t worker_last();
 void worker_finish();
 // guest NVNtexture* of a window texture; crop: the part shown (x, y, w, h; w 0: all), scaled to the window.
-void gpu_present(uint64_t texture, const int32_t* crop = nullptr);
+void gpu_present(uint64_t texture, const int32_t* crop = nullptr, int stereo_kind = 0);
+// nvn_stereo.cpp: the left eye's window texture copied to the left picture (replay thread, in order).
+void gpu_stereo_capture(uint64_t texture, const int32_t* crop);
 uint64_t pace_present_now();
 int frame_cap();
 // With NX_ASYNC_GPU submits run while the game goes on (nvn_frames.cpp): the serial of the last one, and a wait until

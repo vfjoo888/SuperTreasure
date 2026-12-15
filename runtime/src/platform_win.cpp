@@ -2514,11 +2514,21 @@ static PlayerInputs g_cached_players = [] {
     return init;
 }();
 
+// Some HID devices never answer DirectInput's enumeration (SDL_DINPUT_JoystickDetect blocks in
+// HidD_GetProductString), which used to hold the launcher and the game at start-up forever. The start waits for the
+// controller thread a few seconds at most, then goes on with keyboard and mouse; a hang is remembered in this file and
+// the next start leaves DirectInput out (XInput and HIDAPI still find Xbox, PlayStation and Switch controllers).
+// SDL_JOYSTICK_DIRECTINPUT=1 in the environment turns it back on; the file goes once an enumeration finishes.
+static std::filesystem::path dinput_hang_marker() { return nx_u8path(data_root()) / "input_directinput_hang.txt"; }
+
 static void ensure_input_poller() {
     static std::once_flag once;
     std::call_once(once, [] {
         static std::atomic<bool> ready{false};
-        std::thread([] {
+        static std::atomic<bool> gave_up{false};
+        std::error_code ec;
+        const bool skip_dinput = std::filesystem::exists(dinput_hang_marker(), ec);
+        std::thread([skip_dinput] {
             set_thread_name("win-input");
             CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
@@ -2530,6 +2540,11 @@ static void ensure_input_poller() {
             // Joy-Cons one by one and upright: the Joy-Con manager pairs them or turns them sideways (above)
             SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS, "0");
             SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, "1");
+            if (skip_dinput) {
+                SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");  // (an environment value still wins)
+                log("hid: DirectInput left out: it hung at an earlier start (delete %s to try it again)",
+                    dinput_hang_marker().string().c_str());
+            }
             if (!SDL_Init(SDL_INIT_GAMEPAD))
                 log("hid: SDL gamepad input unavailable: %s", SDL_GetError());
             else
@@ -2542,6 +2557,13 @@ static void ensure_input_poller() {
                 g_cached_players = std::move(first);
             }
             ready.store(true, std::memory_order_release);
+            if (gave_up.load()) {
+                log("hid: controller start-up finished late; controllers are available now");
+                if (!skip_dinput) {
+                    std::error_code rec;
+                    std::filesystem::remove(dinput_hang_marker(), rec);  // slow, not hung
+                }
+            }
             for (;;) {
                 while (SDL_PollEvent(&ev)) {
                     if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED ||
@@ -2561,7 +2583,22 @@ static void ensure_input_poller() {
                 sleep_ns(2'000'000ll);
             }
         }).detach();
-        while (!ready.load(std::memory_order_acquire)) Sleep(1);
+        const uint64_t deadline = GetTickCount64() + 5000;
+        while (!ready.load(std::memory_order_acquire)) {
+            if (GetTickCount64() >= deadline) {
+                gave_up.store(true);
+                log("hid: controller start-up has not finished after 5 s (a HID device is not answering "
+                    "DirectInput); going on with keyboard and mouse%s",
+                    skip_dinput ? "" : ". The next start leaves DirectInput out");
+                if (!skip_dinput) {
+                    std::ofstream(dinput_hang_marker())
+                        << "DirectInput controller enumeration hung at start-up; it is left out while this file "
+                           "exists.\n";
+                }
+                break;
+            }
+            Sleep(1);
+        }
     });
 }
 

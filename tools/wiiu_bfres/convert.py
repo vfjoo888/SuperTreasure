@@ -73,6 +73,9 @@ def convert_models(content, out, library, stages, archive, swap_byml):
         dst.mkdir()
         targets = {}
         for path in sorted((content / 'ObjectData').glob('*.szs')):
+            # AppleDouble metadata keeps the model name and .szs extension.
+            if path.name.startswith('._'):
+                continue
             stage = next((s for s in stages if s in path.stem), None)
             if not stage:
                 continue

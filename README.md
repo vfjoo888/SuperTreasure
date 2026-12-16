@@ -73,6 +73,8 @@ Tested on **Windows 11** with two different GPU tiers:
 
 ## Quick Start (Launcher)
 
+Windows and Linux builds select x86-64-v3 (AVX2) or x86-64-v2 (including SSE4.2 and POPCNT) at startup. Keep both runtime modules beside the executable. If you move an installation between CPU tiers, run game setup again on the destination PC.
+
 1. Launch `SuperTreasure-launcher.exe` to open the built-in launcher.
 2. Open **Game files** and select:
    - **ExeFS folder** (must contain `main` and `sdk` from v1.4.2; subfolders are searched automatically).

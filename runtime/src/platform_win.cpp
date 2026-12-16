@@ -3015,7 +3015,11 @@ LONG WINAPI throw_tracer(EXCEPTION_POINTERS* e) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+#ifdef NX_CPU_TIER
+extern "C" __declspec(dllexport) int nx_runtime_main() {
+#else
 int main() {
+#endif
     nx::plat::make_dirs(nx::plat::data_root());
     nx::plat::load_pc_settings();
     nx::plat::start_memory_guard();  // before anything can grow: a leak must never freeze the machine (memguard_win.cpp)

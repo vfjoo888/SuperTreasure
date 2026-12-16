@@ -113,6 +113,18 @@ NxGameLibBind open_library(const std::string& path, std::string& why, LibHandle*
         close_library(m);
         return nullptr;
     }
+#if NX_CPU_TIER == 2
+#ifdef _WIN32
+    const auto compatible = GetProcAddress(m, "nx_gamelib_v2");
+#else
+    const auto compatible = dlsym(m, "nx_gamelib_v2");
+#endif
+    if (!compatible) {
+        why = "This CPU needs the compatibility build. Rebuild the game code in the launcher on this PC.";
+        close_library(m);
+        return nullptr;
+    }
+#endif
     if (out_handle) *out_handle = m;
     return bind;
 }

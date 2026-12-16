@@ -55,10 +55,31 @@ else:
 EXIT_NEEDS_BUILD = 10
 
 
+def cpu_tier(cxx):
+    # The release bootstrap checks both CPUID and XCR0, even for headless setup.
+    if os.path.isdir(os.path.join(HERE, "recomp")):
+        name = "Super3D" if GAME == "super3d" else GAME
+        exe = os.path.join(os.path.dirname(HERE), name + (".exe" if WIN else ""))
+        if os.path.isfile(exe):
+            code = subprocess.run([exe, "--nx-cpu-tier"], timeout=10).returncode
+            if code not in (102, 103):
+                raise SystemExit("error: CPU detection failed. This release requires x86-64-v2 or newer.")
+            return code - 100
+    # A checkout can build game code before the runtime exists. Query clang
+    # without using -march=native for the actual game build.
+    if not cxx or os.environ.get("NX_FORCE_V2") == "1":
+        return 2
+    probe = subprocess.run([cxx, "-march=native", "-dM", "-E", "-x", "c++", "-"],
+                           input="", capture_output=True, text=True, timeout=30, check=True)
+    required = ("AVX", "AVX2", "BMI", "BMI2", "FMA", "F16C", "LZCNT", "MOVBE", "POPCNT",
+                "SSE3", "SSSE3", "SSE4_1", "SSE4_2", "LAHF_SAHF")
+    return 3 if all(f"#define __{flag}__ 1" in probe.stdout for flag in required) else 2
+
+
 class Kit:
     """Where the recompiler, headers, entry file and compiler are: a release's game-build/ folder, or a checkout."""
 
-    def __init__(self):
+    def __init__(self, tier=None):
         if os.path.isdir(os.path.join(HERE, "recomp")):  # a release: game-build/{recomp,include,gamelib_entry.cpp}
             self.root = HERE
             self.include = os.path.join(HERE, "include")
@@ -76,7 +97,11 @@ class Kit:
         extra = []
         if not WIN and os.path.isdir(self.sysroot) and self.cxx and self.cxx.startswith(os.path.join(HERE, "toolchain")):
             extra = [f"--sysroot={self.sysroot}", f"--gcc-toolchain={self.sysroot}/usr"]
-        self.cxxflags = CXXFLAGS + extra
+        self.tier = tier if tier is not None else cpu_tier(self.cxx)
+        self.flags = [f"-march=x86-64-v{self.tier}" if flag.startswith("-march=") else flag for flag in CXXFLAGS]
+        if self.tier == 2:
+            self.flags.append("-DNX_CPU_TIER=2")
+        self.cxxflags = self.flags + extra
         self.ldflags = LDFLAGS + extra + (["-fuse-ld=lld"] if extra else [])
 
     def find_compiler(self):
@@ -110,7 +135,7 @@ class Kit:
             h.update(os.path.basename(f).encode() + b"\0")
             with open(f, "rb") as fh:
                 h.update(fh.read().replace(b"\r\n", b"\n"))  # (a checkout's line endings don't count)
-        h.update(" ".join(CXXFLAGS + ["|"] + LDFLAGS).encode())  # (not the sysroot's path: where the kit is doesn't matter)
+        h.update(" ".join(self.flags + ["|"] + LDFLAGS).encode())  # (not the sysroot's path: where the kit is doesn't matter)
         h.update(self.compiler_version().encode())
         h.update(LIB.encode())
         return h.hexdigest()[:32]
@@ -410,7 +435,7 @@ def build(a):
     progress(0.96, "Linking the game code")
     link(kit, objs, game_dir, work)
     with open(os.path.join(game_dir, "build-id.txt"), "w") as f:
-        f.write(f"kit {kit_id}\ninput {inp_id}\nversion {info['version']}\n")
+        f.write(f"kit {kit_id}\ninput {inp_id}\nversion {info['version']}\ncpu v{kit.tier}\n")
     if not a.keep_work:
         shutil.rmtree(work, ignore_errors=True)
     progress(1.0, f"The game code is built ({time.time() - t0:.0f} s)")
@@ -440,10 +465,10 @@ def main():
                            help="keep the generated code and objects in <data root>/game/work: a later build only "
                                 "recompiles what changed")
             p.add_argument("--force", action="store_true", help="build even when up to date")
-    sub.add_parser("id")
+    sub.add_parser("id").add_argument("--tier", type=int, choices=(2, 3))
     a = ap.parse_args()
     if a.cmd == "id":
-        print(Kit().id())
+        print(Kit(a.tier).id())
         return 0
     return build(a) if a.cmd == "build" else check(a)
 

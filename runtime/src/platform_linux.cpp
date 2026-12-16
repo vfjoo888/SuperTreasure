@@ -589,7 +589,11 @@ void game_thread() {
 
 }  // namespace
 
+#ifdef NX_CPU_TIER
+extern "C" __attribute__((visibility("default"))) int nx_runtime_main() {
+#else
 int main() {
+#endif
     // SuperWonders Update starts a new AppImage once with --update-health before putting it in place
     // (launcher/update_appimage.c): reaching main means its libraries all loaded.
     for (const std::string& a : nx::plat::program_args())

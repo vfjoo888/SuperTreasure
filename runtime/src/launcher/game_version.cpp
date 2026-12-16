@@ -195,6 +195,22 @@ RomfsInfo inspect_romfs(const fs::path& dir) {
         return info;
     }
 
+    // The base game has both files above. Check the update's sound archive
+    // before AudioPlayerNin tries to count sounds in an absent archive.
+    const auto audio = dir / "SoundData" / "SeResourceStdAppendDLC.sarc";
+    std::ifstream file(audio, std::ios::binary);
+    std::array<uint8_t, 12> header{};
+    file.read(reinterpret_cast<char*>(header.data()), header.size());
+    const uint32_t size = header[8] | (uint32_t(header[9]) << 8) | (uint32_t(header[10]) << 16) |
+                          (uint32_t(header[11]) << 24);
+    std::error_code ec;
+    if (!file || std::memcmp(header.data(), "SARC", 4) || header[6] != 0xff || header[7] != 0xfe ||
+        size < 20 || fs::file_size(audio, ec) != size || ec) {
+        info.summary = "Missing or invalid SoundData/SeResourceStdAppendDLC.sarc. "
+                       "Use the full Switch RomFS with the 1.4.2 update applied. Paid DLC is not required.";
+        return info;
+    }
+
     info.valid = true;
     info.product = 142;
     info.compatible = true;
@@ -209,7 +225,7 @@ PairInfo evaluate_pair(const ExefsInfo& ex, const RomfsInfo& rom) {
         out.state = PairState::Incomplete;
         if (!ex.present && !rom.present) {
             out.badge = "Not selected";
-            out.detail = "Pick your ExeFS and RomFS folders to check game version and compatibility (1.0.0 or 1.2.1).";
+            out.detail = "Pick your ExeFS and RomFS folders to check game version and compatibility (1.4.2).";
         } else if (ex.present) {
             out.badge = ex.valid_nso ? ((ex.version.empty() ? "ExeFS" : ex.version) + " - pick RomFS")
                                      : ("ExeFS: " + ex.summary);
@@ -271,7 +287,8 @@ OutputInfo inspect_output_dir(const fs::path& dir, const std::string& gamelib_fi
     out.has_gamelib = is_file(local_lib) || (!fallback_gamelib_path.empty() && is_file(path_u8(fallback_gamelib_path)));
     out.has_analysis = is_file(dir / "analysis" / "main.bin") && is_file(dir / "analysis" / "sdk.bin");
     out.has_shaders = is_file(dir / "shader_programs.bin") && is_file(dir / "spirv" / "results.tsv");
-    out.has_romfs = is_dir(dir / "extract" / "romfs" / "ShaderData");
+    const auto rom = inspect_romfs(dir / "extract" / "romfs");
+    out.has_romfs = rom.valid;
 
     out.installed_version = read_key(dir / "game" / "build-id.txt", "version");
     if (out.installed_version.empty() && is_file(dir / "analysis" / "main.bin")) {
@@ -283,14 +300,13 @@ OutputInfo inspect_output_dir(const fs::path& dir, const std::string& gamelib_fi
         }
     }
     if (out.installed_version.empty() && out.has_romfs) {
-        const RomfsInfo r = inspect_romfs(dir / "extract" / "romfs");
-        if (r.valid) out.installed_version = r.version_label;
+        out.installed_version = rom.version_label;
     }
 
     if (!out.has_gamelib) out.missing_reason = "The game code isn't built yet.";
     else if (!out.has_analysis) out.missing_reason = "The game's executable isn't read yet.";
     else if (!out.has_shaders) out.missing_reason = "The shaders aren't translated yet.";
-    else if (!out.has_romfs) out.missing_reason = "The game's files aren't set up yet.";
+    else if (!out.has_romfs) out.missing_reason = "RomFS: " + rom.summary;
     else out.ready = true;
     return out;
 }

@@ -1,14 +1,34 @@
 """RecompLauncher can start Python with its own directory as cwd."""
 import sys
+import tempfile
+import struct
 import unittest
 from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import pack_release
+from setup_game import Setup
 
 
 class ReleaseSetup(unittest.TestCase):
+    def test_update_required_even_when_exefs_is_current(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("SystemData/StageList.szs", "ShaderData/RenderMaterial.szs"):
+                path = root / name
+                path.parent.mkdir()
+                path.touch()
+            audio = root / "SoundData/SeResourceStdAppendDLC.sarc"
+            audio.parent.mkdir()
+            self.assertIn("1.4.2", Setup.inspect_romfs(root)["error"])
+            header = struct.pack("<4sHHI8x", b"SARC", 20, 0xfeff, 20)
+            for bad in (header[:-1], b"FAIL" + header[4:], bytes(20)):
+                audio.write_bytes(bad)
+                self.assertFalse(Setup.inspect_romfs(root)["valid"])
+            audio.write_bytes(header)
+            self.assertTrue(Setup.inspect_romfs(root)["valid"])
+
     def test_windows_setup_from_python_directory(self):
         with patch.object(pack_release, "WIN", True):
             config = pack_release.recomplauncher_json((Path(pack_release.REPO) / "VERSION").read_text().strip())

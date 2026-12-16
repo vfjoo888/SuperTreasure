@@ -161,11 +161,26 @@ class Setup:
         if not os.path.isdir(romfs):
             info["error"] = f"error: {romfs} not found: pick the RomFS folder of your own copy of the game"
             return info
-        if not glob.glob(os.path.join(glob.escape(romfs), "ShaderData", "*.szs")):
-            info["error"] = f"error: {romfs} doesn't look like Captain Toad: Treasure Tracker's RomFS (no ShaderData/*.szs)"
+        if not os.path.isfile(os.path.join(romfs, "ShaderData", "RenderMaterial.szs")):
+            info["error"] = f"error: {romfs} doesn't look like Captain Toad: Treasure Tracker's RomFS (missing ShaderData/RenderMaterial.szs)"
             return info
         if not os.path.isfile(os.path.join(romfs, "SystemData", "StageList.szs")):
             info["error"] = f"error: {romfs} is missing SystemData/StageList.szs"
+            return info
+        # The base RomFS also contains StageList and ShaderData. The updated
+        # executable needs this archive even without purchased DLC.
+        audio = os.path.join(romfs, "SoundData", "SeResourceStdAppendDLC.sarc")
+        try:
+            with open(audio, "rb") as f:
+                header = f.read(12)
+                size = os.fstat(f.fileno()).st_size
+        except OSError:
+            header, size = b"", 0
+        if (len(header) != 12 or header[:4] != b"SARC" or header[6:8] != b"\xff\xfe"
+                or size < 20 or int.from_bytes(header[8:12], "little") != size):
+            info["error"] = ("error: Missing or invalid SoundData/SeResourceStdAppendDLC.sarc. "
+                             "Use the full Switch RomFS with the 1.4.2 update applied. "
+                             "Paid DLC is not required.")
             return info
         info["valid"] = True
         info["product"] = 142
@@ -233,6 +248,8 @@ class Setup:
                     out.append((step, why))
             elif s.get(step) != ids[step]:
                 out.append((step, f"{names[step]}: not set up yet" if step not in s else f"{names[step]}: changed"))
+            elif step == "romfs" and not self.inspect_romfs(os.path.join(self.data, "extract", "romfs"))["valid"]:
+                out.append((step, "Installed RomFS incomplete or outdated"))
         return out
 
     # ---- the steps ----
@@ -282,7 +299,8 @@ class Setup:
             for f in files:
                 s, d = os.path.join(base, f), os.path.join(dest, rel, f)
                 size = os.path.getsize(s)
-                if not (os.path.isfile(d) and os.path.getsize(d) == size):
+                if (not os.path.isfile(d) or os.path.getsize(d) != size or
+                        (f == "SeResourceStdAppendDLC.sarc" and not os.path.samefile(s, d))):
                     shutil.copyfile(s, d)
                 copied += size
                 now = time.time()

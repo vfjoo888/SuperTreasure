@@ -26,6 +26,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include <nx/game.h>
 
 #include "bffnt_button_remap.h"
+#include "title_quit_layout.h"
 #include "platform.h"
 #include "user_profiles.h"
 #include "frametrace.h"
@@ -370,11 +371,12 @@ void OpenFile(CPU& c) {  // (FileHandle* out, path, int mode: 1 read, 2 write, 4
         ends_with(guest, "/AmiiboButtonParts.szs") ||
         ends_with(guest, "/ButtonPixelToadParts.szs") ||
         ends_with(guest, "/PauseMenuControlGuide.szs"));
-    if (f && (is_font_szs || is_layout_btn_szs)) {
+    const bool quit = title_quit::installed && ends_with(guest, "/SeasonSelect.szs");
+    if (f && (quit || is_font_szs || is_layout_btn_szs)) {
         const plat::ButtonPromptConfig cfg = plat::button_prompt_config();
         const bool default_nintendo = (cfg.style == 1 && cfg.bindings[0] == 1 && cfg.bindings[1] == 0 &&
                                        cfg.bindings[2] == 3 && cfg.bindings[3] == 2);
-        if (!default_nintendo) {
+        if (quit || is_font_szs || !default_nintendo) {
             std::fseek(f, 0, SEEK_END);
             const long sz = std::ftell(f);
             std::fseek(f, 0, SEEK_SET);
@@ -382,7 +384,7 @@ void OpenFile(CPU& c) {  // (FileHandle* out, path, int mode: 1 read, 2 write, 4
                 std::vector<uint8_t> raw((size_t(sz)));
                 if (std::fread(raw.data(), 1, raw.size(), f) == raw.size()) {
                     std::vector<uint8_t> patched;
-                    const bool ok = is_font_szs
+                    const bool ok = quit ? title_quit::patch_layout(raw, patched) : is_font_szs
                         ? remap_font_data_szs(raw, cfg.style, cfg.bindings, patched)
                         : remap_layout_szs(raw, cfg.style, cfg.bindings, patched);
                     if (ok) {
@@ -391,7 +393,8 @@ void OpenFile(CPU& c) {  // (FileHandle* out, path, int mode: 1 read, 2 write, 4
                             std::fflush(vf);
                             std::fclose(f);
                             f = vf;
-                            log("fs: remapped %s button icons (style %d)", guest.c_str(), cfg.style);
+                            if (quit) log("title: patched SeasonSelect layout");
+                            else log("fs: remapped %s button icons (style %d)", guest.c_str(), cfg.style);
                         }
                     }
                 }

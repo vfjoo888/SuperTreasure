@@ -220,6 +220,7 @@ enum GlyphKind {
     GlyphPillR1,
     GlyphPillL2,
     GlyphPillR2,
+    GlyphPillL, GlyphPillZL,
     GlyphCircleMenu,
     GlyphCircleView,
     GlyphCircleTouchpad,
@@ -259,6 +260,14 @@ inline float eval_glyph_sdf(float x, float y, GlyphKind kind) {
         const float d_pill = sd_box(x, y, 20.0f, 13.0f) - 6.0f;
         const float d_txt = std::min(sd_char(c0, x + 7.0f, y), sd_char(c1, x - 7.0f, y)) - 1.75f;
         return std::max(d_pill, -d_txt);
+    }
+    if (kind == GlyphPillL || kind == GlyphPillZL) {
+        const float pill = sd_box(x, y, 20.f, 13.f) - 6.f;
+        float letter = sd_char('L', kind == GlyphPillL ? x : x - 7.f, y);
+        if (kind == GlyphPillZL)
+            letter = std::min({letter, sd_segment(x,y,-12,-8,-2,-8), sd_segment(x,y,-2,-8,-12,8),
+                                sd_segment(x,y,-12,8,-2,8)});
+        return std::max(pill, 1.75f - letter);
     }
     const float d_circ = r - 24.5f;
     float d_ico = 100.0f;
@@ -348,6 +357,91 @@ inline void draw_sdf_glyph_bc5_r(uint8_t* tex, uint32_t w, uint32_t h, uint32_t 
             encode_bc4_block(pxls, blk);
         }
     }
+}
+
+// The localized MessageFont ends the archive. Add private controller
+// aliases before the game's action remap, so a custom binding is applied
+// exactly once. Only Y, L and ZL need new cells in the font atlas.
+inline bool add_quit_icons(std::vector<uint8_t>& sarc, size_t entry, size_t start, int style) {
+    auto* b = sarc.data() + start;
+    const size_t size = sarc.size() - start;
+    if (size < 8192 || std::memcmp(b, "FFNT", 4) || rd32_le(b + 12) != size ||
+        std::memcmp(b + 52, "TGLP", 4) || b[60] != 51 || b[61] != 60 ||
+        std::memcmp(b + 8176, "BRTD", 4)) return false;
+    const unsigned cols = rd16_le(b + 72), rows = rd16_le(b + 74);
+    const unsigned width = rd16_le(b + 76), height = rd16_le(b + 78);
+    const size_t sheet = size_t(width) * height / 2;
+    const size_t widths = size_t(rd32_le(b + 44)) - 8;
+    if (!((width == 512 && cols == 9 && b[62] == 1) || (width == 1024 && cols == 19 && b[62] == 2)) ||
+        height != 1024 || rows != 16 || widths > size - 16 || widths < 8192 + sheet * b[62] ||
+        std::memcmp(b + widths, "CWDH", 4) || rd16_le(b + widths + 8) || rd32_le(b + widths + 12)) return false;
+    const unsigned first = rd16_le(b + widths + 10) + 1u;
+    const size_t widths_size = rd32_le(b + widths + 4);
+    if (first + 3 > cols * rows * b[62] || widths_size < 16 + first * 3 ||
+        widths + widths_size + 28 > size || rd32_le(b + 48) != widths + widths_size + 8) return false;
+
+    size_t map = widths + widths_size;
+    while (true) {
+        if (map + 28 > size || std::memcmp(b + map, "CMAP", 4)) return false;
+        const size_t len = rd32_le(b + map + 4);
+        if (len < 28 || map + len > size) return false;
+        if (!rd32_le(b + map + 20)) break;
+        if (rd32_le(b + map + 20) != map + len + 8) return false;
+        map += len;
+    }
+    const unsigned count = rd16_le(b + map + 24);
+    if (rd16_le(b + map + 16) != 2 || rd32_le(b + map + 12) != 0xffff ||
+        map + 28 + count * 8 != size || !count || count > 65519 || rd32_le(b + size - 8) >= 0xf100) return false;
+
+    constexpr unsigned codes[] = {0xe0a0,0xe0a1,0xe0a2,0,0,0xe0a9,0,0xe0a7,
+                                  0xe0b3,0xe0b4,0xe0c1,0xe0c2,0xe0ae,0xe0ad,0xe0ab,0xe0ac};
+    uint16_t ids[16]{};
+    unsigned missing = first;
+    for (unsigned j = 0; j < 16; ++j) {
+        if (!codes[j]) { ids[j] = uint16_t(missing++); continue; }
+        unsigned k = 0;
+        while (k < count && rd32_le(b + map + 28 + k * 8) != codes[j]) ++k;
+        if (k == count) return false;
+        ids[j] = rd16_le(b + map + 32 + k * 8);
+        if (ids[j] >= first) return false;
+    }
+    if (style == 1) {
+        std::swap(ids[0], ids[1]);
+        std::swap(ids[2], ids[3]);
+    }
+    const GlyphKind kinds[] = {style == 3 ? GlyphPsTriangle : GlyphFaceY,
+        style == 3 ? GlyphPillL1 : style == 2 ? GlyphPillLB : GlyphPillL,
+        style == 3 ? GlyphPillL2 : style == 2 ? GlyphPillLT : GlyphPillZL};
+    for (unsigned i = 0; i < 3; ++i) {
+        const unsigned gid = first + i, local = gid % (cols * rows);
+        draw_sdf_glyph_bc4(b + 8192 + gid / (cols * rows) * sheet, width, 4,
+                           local % cols * 52, height - (local / cols + 1) * 61, 52, 61, kinds[i]);
+    }
+
+    // Grow the width table with 4-byte alignment and move the CMAP chain.
+    constexpr unsigned shift = 12, extra = shift + 16 * 8;
+    auto put = [](uint8_t* p, uint32_t v) { std::memcpy(p, &v, 4); };
+    for (size_t pos = widths + widths_size; pos < map; pos += rd32_le(b + pos + 4))
+        put(b + pos + 20, rd32_le(b + pos + 20) + shift);
+    put(b + 48, rd32_le(b + 48) + shift);
+    put(b + widths + 4, uint32_t(widths_size + shift));
+    wr16_le(b + widths + 10, uint16_t(first + 2));
+    put(b + map + 4, rd32_le(b + map + 4) + 16 * 8);
+    wr16_le(b + map + 24, uint16_t(count + 16));
+    sarc.insert(sarc.begin() + start + widths + widths_size, shift, 0);
+    sarc.resize(start + size + extra);
+    b = sarc.data() + start;
+    for (unsigned i = 0; i < 3; ++i)
+        std::memcpy(b + widths + 16 + (first + i) * 3, b + widths + 16 + ids[0] * 3, 3);
+    for (unsigned j = 0; j < 16; ++j) {
+        auto* p = b + size + shift + j * 8;
+        put(p, 0xf100 + j);
+        wr16_le(p + 4, ids[j]);
+    }
+    put(b + 12, uint32_t(size + extra));
+    put(sarc.data() + entry + 12, rd32_le(sarc.data() + entry + 12) + extra);
+    put(sarc.data() + 8, uint32_t(sarc.size()));
+    return true;
 }
 
 inline bool patch_bffnt_buttons(uint8_t* b, size_t len, int style, const std::array<int, 16>& action_to_physical,
@@ -510,13 +604,17 @@ inline bool remap_font_data_szs(const std::vector<uint8_t>& szs_in, int style,
         const bool is_nx_icon = std::strncmp(name, "MessageNXIconFont", 17) == 0;
         const bool is_msg_font = std::strncmp(name, "MessageFont", 11) == 0;
         const bool is_switch_font = std::strncmp(name, "nintendo_NTLG_DB_002_Switch_50px", 32) == 0;
+        if (is_msg_font && size_t(data_off) + end == sarc.size())
+            patched |= detail::add_quit_icons(sarc, off, size_t(data_off) + start, style);
         if (is_nx_icon || is_msg_font || is_switch_font) {
-            patched |= detail::patch_bffnt_buttons(sarc.data() + data_off + start, size_t(end - start), style,
+            const size_t length = detail::rd32_le(sarc.data() + off + 12) - start;
+            patched |= detail::patch_bffnt_buttons(sarc.data() + data_off + start, length, style,
                                                    action_to_physical, is_nx_icon);
         }
     }
     if (!patched) return false;
     detail::wrap_raw_yaz0(sarc, szs_out);
+    std::memcpy(szs_out.data() + 8, szs_in.data() + 8, 8);
     return true;
 }
 

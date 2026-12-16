@@ -81,11 +81,13 @@ void set_game_language(int language) {
     g_game_language.store(language, std::memory_order_relaxed);
 }
 
+int game_language_index() { return g_game_language.load(std::memory_order_relaxed); }
+
 uint64_t game_language_code() {
     static constexpr const char* codes[] = {
         "en-US", "it", "de", "fr", "es", "nl", "ja", "en-GB", "fr-CA", "es-419",
     };
-    const int language = g_game_language.load(std::memory_order_relaxed);
+    const int language = game_language_index();
     const char* selected = codes[language >= 0 && language < int(std::size(codes)) ? language : 0];
     uint64_t code = 0;
     std::memcpy(&code, selected, std::strlen(selected));

@@ -20,6 +20,7 @@
 #include "platform.h"
 #include "play.h"
 #include "pad_pointer.h"
+#include "title_quit.h"
 
 namespace nx {
 
@@ -81,6 +82,7 @@ PadState read(unsigned player = 0) {
     const bool blocked = overlay::is_open() || overlay::wants_keyboard();
     if (blocked) p = {};
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+    if (player == 0 && title_quit::installed) title_quit::filter(p.buttons, blocked);
     if (player == 0 && native_pointer_ready.load()) pad_pointer.update(p, monotonic_ns(), blocked);
     p.buttons &= ~kTogglePointer;
 #endif

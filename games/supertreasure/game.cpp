@@ -19,6 +19,7 @@
 #include "overlay/overlay.h"
 #include "platform.h"
 #include "pad_pointer.h"
+#include "title_quit.h"
 
 #include <algorithm>
 #include <cmath>
@@ -583,7 +584,10 @@ void hook_present(CPU& c) {
 }
 
 void hook_controller_calc(CPU& c) {
-    if (g_run_calc) g_orig_controller_calc(c);
+    if (g_run_calc) {
+        ++title_quit::tick;
+        g_orig_controller_calc(c);
+    }
 }
 
 void run_pre_draw_graphics(CPU& c, uint64_t kit) {
@@ -1146,6 +1150,47 @@ void hook_book_init(CPU& c) {
     g_bonus_open(c);
 }
 
+Fn orig_menu_wait{}, has_pane{}, set_text{}, menu_waiting{};
+
+void hook_menu_wait(CPU& c) {
+    // The nerve receives the state keeper in x1. The layout interface is at +8.
+    const auto actor = ld<uint64_t>(c.x[1]);
+    const unsigned tick = title_quit::tick.load();
+    const bool entered = tick - title_quit::last_menu.exchange(tick) > 1;
+    if (title_quit::requested.exchange(false) && !entered && !overlay::is_open()) {
+        log("title: hold to quit");
+        plat::exit_process(0);
+    }
+    static std::u16string last;
+    if (entered || tick % 10 == 0) {
+        const auto text = title_quit::prompt();
+        if ((entered || last != text) && has_pane && set_text && text.size() < 96) {
+            CPU tmp = c;
+            const auto sp = tmp.x[31] -= 0x100;
+            std::memcpy(reinterpret_cast<void*>(sp + 32), "TxtPCQuit", 10);
+            tmp.x[0] = actor + 8;
+            tmp.x[1] = sp + 32;
+            has_pane(tmp);
+            if (tmp.x[0] & 1) {
+                std::memcpy(reinterpret_cast<void*>(sp + 64), text.c_str(), (text.size() + 1) * 2);
+                tmp.x[0] = actor + 8;
+                tmp.x[1] = sp + 32;
+                tmp.x[2] = sp + 64;
+                tmp.x[3] = tmp.x[4] = 0;
+                set_text(tmp);
+            }
+            last = text;
+        }
+    }
+    orig_menu_wait(c);
+    if (menu_waiting) {
+        CPU tmp = c;
+        tmp.x[0] = actor;
+        menu_waiting(tmp);
+        if (!(tmp.x[0] & 1)) title_quit::last_menu = tick - 2;
+    }
+}
+
 void install_cheat_hooks() {
     const ModuleInfo* main_info = game_lib().main;
     if (!main_info) return;
@@ -1161,6 +1206,18 @@ void install_cheat_hooks() {
         if (addr < main_info->base || addr - main_info->base >= lm->info->text_size) return nullptr;
         return lm->table[(addr - main_info->base) / 4];
     };
+    // The title invokes the SeasonSelect wait nerve through its vtable.
+    constexpr uint64_t wait = 0xdc090;
+    if (g_orig_controller_calc && wait + 8 <= main_info->text_size &&
+        ld<uint32_t>(main_info->base + wait) == 0xf9400020 &&
+        ld<uint32_t>(main_info->base + wait + 4) == 0x17fff277 &&
+        install_hook(lm, wait, hook_menu_wait, orig_menu_wait)) {
+        has_pane = lookup("_ZN2al11isExistPaneEPKNS_10IUseLayoutEPKc");
+        set_text = lookup("_ZN2al13setPaneStringEPNS_10IUseLayoutEPKcPKDstj");
+        menu_waiting = lookup("_ZNK12SeasonSelect6isWaitEv");
+        title_quit::installed = true;
+        log("title: quit hook ready, dynamic hint=%d", has_pane && set_text);
+    }
     g_stage_info = lookup("_ZNK15StageListHolder21findStageDatabaseInfoEi");
     g_course_open = lookup("_ZN18CourseInfoFunction7setOpenE20GameDataHolderWriteri");
     g_course_unlock = lookup("_ZN18CourseInfoFunction9setUnlockE20GameDataHolderWriteri");

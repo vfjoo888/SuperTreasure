@@ -12,6 +12,7 @@ void set_native_render_width(uint32_t width);  // internal resolution Native: th
 void set_native_render_size(uint32_t width, uint32_t height);
 void native_display_size(uint32_t& width, uint32_t& height);
 void set_game_language(int language);
+int game_language_index();
 uint64_t game_language_code();
 
 }  // namespace nx

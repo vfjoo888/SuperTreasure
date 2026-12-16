@@ -55,6 +55,8 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "platform.h"
 #include "pad_pointer.h"
 #include "right_stick.h"
+#include "discord_rpc.h"
+#include "nextendo_client.h"
 
 namespace nx {
 HWND g_window = nullptr;
@@ -99,6 +101,8 @@ void start_thread(ThreadFn fn, void* arg, size_t stack_size) {
 
 void exit_thread() { ExitThread(0); }
 void exit_process(int code) {
+    nextendo::shutdown();
+    discord::shutdown();
     nx::nvn::flush_pipeline_cache();
     nx::flush_log();
     std::fflush(nullptr);
@@ -1720,10 +1724,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         }
         case WM_CLOSE:
             log("window closed");
-            nx::nvn::flush_pipeline_cache();
-            nx::flush_log();
-            std::fflush(nullptr);
-            ExitProcess(0);
+            exit_process(0);
         case WM_KEYDOWN:
             if (!overlay::capturing_key()) {
                 if (w == WPARAM(g_hotkey_bindings[0].load(std::memory_order_relaxed)) && !(l & (1ll << 30))) {

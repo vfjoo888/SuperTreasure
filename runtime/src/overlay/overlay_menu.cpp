@@ -1135,38 +1135,266 @@ void hdr_rows(Settings& s, int lang) {
 #endif
 
 // Stereoscopic 3D (docs/STEREO3D.md): live, saved to stereo3d.ini.
-void stereo_rows() {
+void stereo_rows(int lang) {
     namespace st = nx::stereo;
+    struct Text {
+        const char *title, *off, *sbs, *ou, *full_sbs, *full_ou;
+        const char *mode, *depth, *convergence, *swap, *flat, *overlay;
+        const char *mode_help, *depth_help, *convergence_help, *swap_help, *flat_help, *overlay_help;
+    };
+    static constexpr Text translations[] = {
+        {"Stereoscopic 3D",
+         "Off",
+         "Side by side (half)",
+         "Over/under (half)",
+         "Side by side (full)",
+         "Over/under (full)",
+         "3D mode",
+         "Depth",
+         "Convergence",
+         "Swap eyes",
+         "Flat menu",
+         "Overlay depth",
+         "Renders once per eye. Full preserves the aspect ratio. LeiaSR requires its runtime.",
+         "Adjusts eye separation.",
+         "Lower values bring the stage closer.",
+         "Shows the right eye first.",
+         "Keeps F1 readable across the window.",
+         "Negative values place metrics and alerts in front of the screen, positive values behind."},
+        {"3D stereoscopico",
+         "Disattivato",
+         "Affiancato (metà)",
+         "Sopra/sotto (metà)",
+         "Affiancato (intero)",
+         "Sopra/sotto (intero)",
+         "Modalità 3D",
+         "Profondità",
+         "Convergenza",
+         "Scambia occhi",
+         "Menu piatto",
+         "Profondità overlay",
+         "Disegna una vista per occhio. Il formato intero mantiene le proporzioni. LeiaSR richiede il suo runtime.",
+         "Regola la distanza tra gli occhi.",
+         "Valori più bassi avvicinano lo scenario.",
+         "Mostra prima l'occhio destro.",
+         "Mantiene F1 leggibile su tutta la finestra.",
+         "Valori negativi portano statistiche e avvisi davanti allo schermo, positivi dietro."},
+        {"Stereoskopisches 3D",
+         "Aus",
+         "Nebeneinander (halb)",
+         "Übereinander (halb)",
+         "Nebeneinander (voll)",
+         "Übereinander (voll)",
+         "3D-Modus",
+         "Tiefe",
+         "Konvergenz",
+         "Augen tauschen",
+         "Flaches Menü",
+         "Overlay-Tiefe",
+         "Eine Ansicht pro Auge. Das volle Format erhält das Seitenverhältnis. LeiaSR benötigt seine Laufzeitumgebung.",
+         "Stellt den Augenabstand ein.",
+         "Kleinere Werte holen die Szene näher.",
+         "Zeigt zuerst das rechte Auge.",
+         "Zeigt F1 lesbar im ganzen Fenster.",
+         "Negative Werte zeigen Statistiken und Hinweise vor dem Bildschirm, positive dahinter."},
+        {"3D stéréoscopique",
+         "Désactivé",
+         "Côte à côte (demi)",
+         "Haut/bas (demi)",
+         "Côte à côte (plein)",
+         "Haut/bas (plein)",
+         "Mode 3D",
+         "Profondeur",
+         "Convergence",
+         "Inverser les yeux",
+         "Menu à plat",
+         "Profondeur de la surimpression",
+         "Une vue par œil. Le format plein conserve les proportions. LeiaSR nécessite son logiciel.",
+         "Règle la distance entre les yeux.",
+         "Une valeur basse rapproche la scène.",
+         "Affiche d’abord la vue de droite.",
+         "Garde F1 lisible sur toute la fenêtre.",
+         "Les valeurs négatives placent les mesures et alertes devant l’écran, les positives derrière."},
+        {"3D estereoscópico",
+         "Desactivado",
+         "Lado a lado (mitad)",
+         "Arriba/abajo (mitad)",
+         "Lado a lado (completo)",
+         "Arriba/abajo (completo)",
+         "Modo 3D",
+         "Profundidad",
+         "Convergencia",
+         "Intercambiar ojos",
+         "Menú plano",
+         "Profundidad de la interfaz",
+         "Una vista por ojo. El formato completo conserva las proporciones. LeiaSR requiere su software.",
+         "Ajusta la separación entre los ojos.",
+         "Los valores bajos acercan la escena.",
+         "Muestra primero el ojo derecho.",
+         "Mantiene F1 legible en toda la ventana.",
+         "Los valores negativos sitúan las métricas y avisos delante de la pantalla y los positivos detrás."},
+        {"입체 3D",
+         "끄기",
+         "좌우 (절반)",
+         "상하 (절반)",
+         "좌우 (전체)",
+         "상하 (전체)",
+         "3D 모드",
+         "깊이",
+         "수렴",
+         "좌우 반전",
+         "평면 메뉴",
+         "오버레이 깊이",
+         "양쪽 눈의 화면을 따로 그립니다. 전체 형식은 화면 비율을 유지합니다. LeiaSR에는 전용 런타임이 필요합니다.",
+         "두 눈 사이의 거리를 조절합니다.",
+         "값이 낮을수록 무대가 가까워집니다.",
+         "오른쪽 눈 화면을 먼저 표시합니다.",
+         "F1 메뉴를 창 전체에 표시합니다.",
+         "음수는 통계와 알림을 화면 앞에, 양수는 뒤에 표시합니다."},
+        {"立体視3D",
+         "オフ",
+         "左右分割 (半分)",
+         "上下分割 (半分)",
+         "左右分割 (フル)",
+         "上下分割 (フル)",
+         "3Dモード",
+         "奥行き",
+         "輻輳",
+         "左右を入れ替え",
+         "平面メニュー",
+         "オーバーレイの奥行き",
+         "左右の目ごとに描画します。フルでは縦横比を維持します。LeiaSRには専用ランタイムが必要です。",
+         "両目の間隔を調整します。",
+         "値を下げるとステージが近づきます。",
+         "右目の映像を先に表示します。",
+         "F1メニューをウィンドウ全体に表示します。",
+         "負の値で統計と通知が画面の手前に、正の値で奥に表示されます。"},
+        {"عرض مجسم ثلاثي الأبعاد",
+         "إيقاف",
+         "جنبًا إلى جنب (نصف)",
+         "أعلى وأسفل (نصف)",
+         "جنبًا إلى جنب (كامل)",
+         "أعلى وأسفل (كامل)",
+         "وضع العرض المجسم",
+         "العمق",
+         "التقارب",
+         "تبديل العينين",
+         "قائمة مسطحة",
+         "عمق التراكب",
+         "يتم رسم صورة لكل عين. يحافظ التنسيق الكامل على الأبعاد. يتطلب LeiaSR برنامج التشغيل الخاص به.",
+         "يضبط المسافة بين العينين.",
+         "القيم المنخفضة تقرب المشهد.",
+         "يعرض صورة العين اليمنى أولاً.",
+         "يعرض قائمة F1 على كامل النافذة.",
+         "تضع القيم السالبة الإحصاءات والتنبيهات أمام الشاشة والموجبة خلفها."},
+        {"Стереоскопическое 3D",
+         "Выкл.",
+         "Рядом (половина)",
+         "Сверху и снизу (половина)",
+         "Рядом (полный)",
+         "Сверху и снизу (полный)",
+         "Режим 3D",
+         "Глубина",
+         "Сведение",
+         "Поменять глаза",
+         "Плоское меню",
+         "Глубина оверлея",
+         "Отдельный вид для каждого глаза. Полный формат сохраняет пропорции. Для LeiaSR нужна среда выполнения.",
+         "Меняет расстояние между глазами.",
+         "Меньшие значения приближают сцену.",
+         "Сначала показывается вид для правого глаза.",
+         "Меню F1 занимает всё окно.",
+         "Отрицательные значения выводят показатели и уведомления перед экраном, положительные за ним."},
+        {"Stereoskopik 3D",
+         "Kapalı",
+         "Yan yana (yarım)",
+         "Alt alta (yarım)",
+         "Yan yana (tam)",
+         "Alt alta (tam)",
+         "3D modu",
+         "Derinlik",
+         "Yakınsama",
+         "Gözleri değiştir",
+         "Düz menü",
+         "Katman derinliği",
+         "Her göz için ayrı görüntü çizilir. Tam biçim en boy oranını korur. LeiaSR kendi çalışma ortamını gerektirir.",
+         "Gözler arası mesafeyi ayarlar.",
+         "Düşük değerler sahneyi yaklaştırır.",
+         "Önce sağ gözün görüntüsünü gösterir.",
+         "F1 menüsünü tüm pencerede okunur tutar.",
+         "Negatif değerler istatistikleri ve bildirimleri ekranın önüne, pozitif değerler arkasına yerleştirir."},
+        {"Stereoscopisch 3D",
+         "Uit",
+         "Naast elkaar (half)",
+         "Boven elkaar (half)",
+         "Naast elkaar (volledig)",
+         "Boven elkaar (volledig)",
+         "3D-modus",
+         "Diepte",
+         "Convergentie",
+         "Ogen wisselen",
+         "Plat menu",
+         "Overlaydiepte",
+         "Eén beeld per oog. Volledig behoudt de beeldverhouding. LeiaSR vereist de bijbehorende software.",
+         "Past de afstand tussen de ogen aan.",
+         "Lagere waarden halen het speelveld dichterbij.",
+         "Toont het rechteroog eerst.",
+         "Houdt F1 leesbaar over het hele venster.",
+         "Negatieve waarden plaatsen statistieken en meldingen voor het scherm, positieve erachter."},
+        {"立体 3D",
+         "关闭",
+         "左右 (半幅)",
+         "上下 (半幅)",
+         "左右 (全幅)",
+         "上下 (全幅)",
+         "3D 模式",
+         "深度",
+         "会聚",
+         "交换左右眼",
+         "平面菜单",
+         "叠加层深度",
+         "分别渲染左右眼画面。全幅保留宽高比。LeiaSR 需要专用运行库。",
+         "调整双眼间距。",
+         "数值越低，场景越近。",
+         "先显示右眼画面。",
+         "在整个窗口中显示 F1 菜单。",
+         "负值让性能数据和通知显示在屏幕前方，正值则显示在后方。"},
+        {"立體 3D",
+         "關閉",
+         "左右 (半幅)",
+         "上下 (半幅)",
+         "左右 (全幅)",
+         "上下 (全幅)",
+         "3D 模式",
+         "深度",
+         "會聚",
+         "交換左右眼",
+         "平面選單",
+         "疊加層深度",
+         "分別繪製左右眼畫面。全幅保留長寬比。LeiaSR 需要專用執行環境。",
+         "調整雙眼間距。",
+         "數值越低，場景越近。",
+         "先顯示右眼畫面。",
+         "在整個視窗中顯示 F1 選單。",
+         "負值讓效能數據和通知顯示在螢幕前方，正值則顯示在後方。"},
+    };
+    static_assert(sizeof(translations) / sizeof(Text) == 13);
+    const auto& t = translations[lang];
     st::Settings s = st::get();
     bool changed = false;
-    rows::section("Stereoscopic 3D");
-    const char* modes[] = {"Off", "Side-by-side (half)", "Over/under (half)", "LeiaSR / SpatialLabs / Odyssey 3D",
-                           "Side-by-side (full)", "Over/under (full)"};
-    char leia_desc[512];
-    std::snprintf(leia_desc, sizeof leia_desc,
-                  "Draws the game twice, once per eye, each from its own camera.\n"
-                  "Half side-by-side and over/under suit 3D TVs, projectors and VR video players; the full modes keep "
-                  "each eye's aspect ratio. LeiaSR weaves both eyes for an Acer SpatialLabs, Samsung Odyssey 3D or other "
-                  "LeiaSR display, using the runtime installed with the display's software (or SimulatedRealityCore.dll, "
-                  "SimulatedRealityDirectX.dll and their DLLs next to the game, when that software is not installed).%s%s",
-                  s.mode == st::kLeiaSR ? "\n\nLeiaSR: " : "", s.mode == st::kLeiaSR ? st::leia_status() : "");
-    changed |= rows::choice("3D mode", &s.mode, modes, st::kModeCount, st::kOff, leia_desc);
+    rows::section(t.title);
+    const char* modes[] = {t.off, t.sbs, t.ou, "LeiaSR / SpatialLabs / Odyssey 3D", t.full_sbs, t.full_ou};
+    char desc[768];
+    std::snprintf(desc, sizeof desc, "%s%s%s", t.mode_help, s.mode == st::kLeiaSR ? "\n\nLeiaSR: " : "",
+                  s.mode == st::kLeiaSR ? st::leia_status() : "");
+    changed |= rows::choice(t.mode, &s.mode, modes, st::kModeCount, st::kOff, desc);
     if (s.mode != st::kOff) {
         rows::indent(1);
-        changed |= rows::integer("Depth", &s.depth, 0, 100, 1, 35, "%d%%",
-                                 "Eye separation: how far behind the screen the distance appears. 100% puts the "
-                                 "horizon 6% of the width apart.");
-        changed |= rows::integer("Convergence", &s.convergence, 10, 400, 5, 100, "%d%%",
-                                 "The distance that sits at screen depth, as a share of the camera's distance to the "
-                                 "stage. Lower pops the stage out of the screen, higher pushes it in.");
-        changed |= rows::toggle("Swap eyes", &s.swap_eyes, false,
-                                "Right eye first: for cross-eyed viewing or a display that expects it.");
-        changed |= rows::toggle("Flat menu", &s.flat_menu, true,
-                                "Draws this menu flat over the whole window while it is open, so it stays readable "
-                                "and clickable.");
-        changed |= rows::integer("Overlay depth", &s.ui_depth, -50, 50, 1, 0, "%d",
-                                 "Depth of the overlay (performance metrics, notifications) in 3D: negative in front "
-                                 "of the screen, positive behind.");
+        changed |= rows::integer(t.depth, &s.depth, 0, 100, 1, 35, "%d%%", t.depth_help);
+        changed |= rows::integer(t.convergence, &s.convergence, 10, 400, 5, 100, "%d%%", t.convergence_help);
+        changed |= rows::toggle(t.swap, &s.swap_eyes, false, t.swap_help);
+        changed |= rows::toggle(t.flat, &s.flat_menu, true, t.flat_help);
+        changed |= rows::integer(t.overlay, &s.ui_depth, -50, 50, 1, 0, "%d", t.overlay_help);
         rows::indent(-1);
     }
     if (changed) st::set(s);
@@ -1323,7 +1551,7 @@ void video(MenuContext& c, const Labels& l) {
 #if !defined(__ANDROID__) && !defined(__APPLE__)
     hdr_rows(s, lang);
 #endif
-    stereo_rows();
+    stereo_rows(lang);
     rows::section(kCommon[lang][2]);
     const char* vsync_names[] = {"On", "Fast", "Adaptive", "Off"};
     if (rows::choice(kCommon[lang][7], &s.vsync, vsync_names, 4, kDefaults.vsync, translated_desc(desc::vsync, lang))) settings_changed(true);

@@ -14,6 +14,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifndef RRF_SUBKEY_WOW6464KEY  // Missing in some MinGW headers
+#define RRF_SUBKEY_WOW6464KEY 0x00010000
+#endif
 #include <d3d11.h>
 #include <dxgi1_2.h>
 

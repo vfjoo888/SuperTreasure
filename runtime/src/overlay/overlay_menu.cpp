@@ -1633,6 +1633,25 @@ void controls(MenuContext& c, const Labels& l) {
             settings_changed(true);
         rows::indent(-1);
     }
+    constexpr const char* gyro[13][3] = {
+        {"Horizontal gyro sensitivity", "Vertical gyro sensitivity", "Adjust controller motion sensitivity. 100% keeps the original response. Mouse and stick controls are unaffected."},
+        {"Sensibilità giroscopio orizzontale", "Sensibilità giroscopio verticale", "Regola il giroscopio del controller. Il 100% mantiene la sensibilità originale. Mouse e stick restano invariati."},
+        {"Gyro-Empfindlichkeit horizontal", "Gyro-Empfindlichkeit vertikal", "Bei 100% bleibt die ursprüngliche Empfindlichkeit des Controllers erhalten. Maus und Stick bleiben unverändert."},
+        {"Sensibilité gyro horizontale", "Sensibilité gyro verticale", "À 100%, le gyroscope de la manette conserve sa sensibilité d’origine. La souris et le stick restent inchangés."},
+        {"Sensibilidad horizontal del giroscopio", "Sensibilidad vertical del giroscopio", "Al 100% se mantiene la sensibilidad original del mando. No afecta al ratón ni a la palanca."},
+        {"자이로 수평 감도", "자이로 수직 감도", "컨트롤러 자이로 감도를 조절합니다. 100%가 기본값이며 마우스와 스틱에는 영향을 주지 않습니다."},
+        {"ジャイロの横感度", "ジャイロの縦感度", "コントローラーのジャイロ感度を調整します。100%が標準です。マウスやスティックには影響しません。"},
+        {"حساسية الجيروسكوب الأفقية", "حساسية الجيروسكوب الرأسية", "اضبط حساسية حركة وحدة التحكم. القيمة الأصلية 100%. لا يؤثر ذلك على الماوس أو عصا التحكم."},
+        {"Гироскоп по горизонтали", "Гироскоп по вертикали", "Чувствительность гироскопа контроллера. 100% соответствует исходному значению. На мышь и стик не влияет."},
+        {"Yatay jiroskop hassasiyeti", "Dikey jiroskop hassasiyeti", "Kontrolcü jiroskobunun varsayılan hassasiyeti %100’dür. Fareyi veya analog çubuğu etkilemez."},
+        {"Horizontale gyrogevoeligheid", "Verticale gyrogevoeligheid", "100% is de oorspronkelijke gevoeligheid van de controller. De muis en stick blijven ongewijzigd."},
+        {"陀螺仪水平灵敏度", "陀螺仪垂直灵敏度", "调节手柄陀螺仪的灵敏度。100% 为原始灵敏度。不会影响鼠标或摇杆。"},
+        {"陀螺儀水平靈敏度", "陀螺儀垂直靈敏度", "調整控制器陀螺儀的靈敏度。100% 為原始靈敏度。不影響滑鼠或搖桿。"},
+    };
+    if (rows::integer(gyro[lang][0], &s.gyro_horizontal, 10, 500, 5, kDefaults.gyro_horizontal, "%d%%", gyro[lang][2]))
+        settings_changed(true);
+    if (rows::integer(gyro[lang][1], &s.gyro_vertical, 10, 500, 5, kDefaults.gyro_vertical, "%d%%", gyro[lang][2]))
+        settings_changed(true);
     if (rows::integer(kCommon[lang][8], &s.rumble, 0, 100, 10, kDefaults.rumble, "%d%%", translated_desc(desc::rumble, lang))) settings_changed(true);
     {
         constexpr const char* kPointerSensText[13][2] = {
@@ -1874,6 +1893,8 @@ void controls(MenuContext& c, const Labels& l) {
             s.mouse_sensitivity = kDefaults.mouse_sensitivity;
             s.pointer_sensitivity = kDefaults.pointer_sensitivity;
             s.pointer_buttons = kDefaults.pointer_buttons;
+            s.gyro_horizontal = kDefaults.gyro_horizontal;
+            s.gyro_vertical = kDefaults.gyro_vertical;
             s.rumble = kDefaults.rumble;
             s.pad_left_deadzones = kDefaults.pad_left_deadzones;
             s.pad_right_deadzones = kDefaults.pad_right_deadzones;

@@ -70,6 +70,8 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "mouse_camera=%d", &v) == 1) s.mouse_camera = v != 0;
         else if (std::sscanf(l, "mouse_direct=%d", &v) == 1) s.mouse_direct = v != 0;
         else if (std::sscanf(l, "mouse_camera_button=%d", &v) == 1) s.mouse_camera_button = std::clamp(v, 0, 4);
+        else if (std::sscanf(l, "gyro_horizontal=%d", &v) == 1) s.gyro_horizontal = std::clamp(v, 10, 500);
+        else if (std::sscanf(l, "gyro_vertical=%d", &v) == 1) s.gyro_vertical = std::clamp(v, 10, 500);
         else if (std::sscanf(l, "mouse_sensitivity=%d", &v) == 1) s.mouse_sensitivity = std::clamp(v, 10, 500);
         else if (std::sscanf(l, "pointer_sensitivity=%d", &v) == 1) s.pointer_sensitivity = std::clamp(v, 25, 300);
         else if (std::sscanf(l, "controller_preset=%d", &v) == 1) {
@@ -180,6 +182,8 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\nmouse_camera=" << s.mouse_camera
       << "\nmouse_camera_button=" << s.mouse_camera_button
       << "\nmouse_direct=" << s.mouse_direct
+      << "\ngyro_horizontal=" << s.gyro_horizontal
+      << "\ngyro_vertical=" << s.gyro_vertical
       << "\nmouse_sensitivity=" << s.mouse_sensitivity
       << "\npointer_sensitivity=" << s.pointer_sensitivity
       << "\ncheat_99_lives=" << s.cheat_99_lives

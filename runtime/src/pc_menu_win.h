@@ -65,6 +65,8 @@ struct PcMenuState {
     bool mouse_camera = false;
     bool mouse_direct = true;
     int mouse_camera_button = 1;
+    int gyro_horizontal = 100;
+    int gyro_vertical = 100;
     int mouse_sensitivity = 100;
     // 0 disables the binding, 1..16 select the physical button.
     std::array<int, 4> pointer_buttons{11, 11, 11, 11};

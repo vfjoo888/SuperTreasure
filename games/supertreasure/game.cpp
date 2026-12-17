@@ -21,6 +21,7 @@
 #include "pad_pointer.h"
 #include "mouse_rotation.h"
 #include "title_quit.h"
+#include "stereo/stereo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +40,7 @@ int frame_cap();
 void wait_submits_so_far(int site);
 void wait_submits_behind(uint64_t lag, int site);
 void set_skip_sync_wait(bool skip);
+void worker_finish();
 }  // namespace nvn
 
 namespace {
@@ -271,6 +273,103 @@ void camera_apply(uint64_t kit, float alpha) {
     }
 }
 
+// ---- Stereoscopic 3D: one camera per eye ----------------------------------------------------------
+//
+// Each frame is drawn twice (hook_proc_frame): the first pass runs the game's logic and draws the left eye, the second
+// is a draw-only pass (as the high-FPS draw-only frames) for the right eye. Before each pass draws, every view's
+// sead::LookAtCamera is moved by half the eye separation along its right axis, and its sead::PerspectiveProjection is
+// given an off-axis offset so the plane at the convergence distance has no parallax: both eyes are real cameras, so
+// the deferred lighting, shadows, fog and effects are computed for each eye, and the 2D layouts (HUD, menus), drawn
+// with their own orthographic cameras, stay at screen depth in both eyes. Both are restored before the game's logic
+// runs again, so logic, collision and the pointer never see an eye camera.
+//
+// sead::PerspectiveProjection (1.4.2): +0x08 u8 matrix dirty, +0x09 u8 device matrix dirty, +0x98 near, +0x9c far,
+// +0xac tan(fovy / 2), +0xb0 aspect, +0xb4 Vector2 offset (doUpdateMatrix: m[0][2] = 2 * offset.x, so the image moves
+// by -2 * offset.x in NDC). al view info (SceneCameraInfo +0x08 [i]): +0x04 u8 enabled, +0x08 LookAtCamera*,
+// +0x10 Projection*.
+
+int g_stereo_pass = -1;  // -1 mono, 0 left eye (logic + draw), 1 right eye (draw only)
+uint64_t g_stereo_kit = 0;
+
+struct StereoSlot {
+    uint64_t cam = 0, proj = 0;
+    bool applied = false;
+    uint8_t cam_saved[0x5c - 0x08]{};
+    float offset_saved[2]{};
+};
+StereoSlot g_stereo_slots[kMaxCamSlots];
+
+bool perspective_projection(uint64_t proj) {
+    if (!valid_ptr(proj)) return false;
+    const float n = ld<float>(proj + 0x98), f = ld<float>(proj + 0x9c);
+    const float t = ld<float>(proj + 0xac), a = ld<float>(proj + 0xb0);
+    return std::isfinite(n) && std::isfinite(f) && n > 0.0f && f > n && t > 0.01f && t < 20.0f && a > 0.2f &&
+           a < 10.0f;
+}
+
+void stereo_restore() {
+    for (StereoSlot& s : g_stereo_slots) {
+        if (!s.applied) continue;
+        if (valid_ptr(s.cam)) std::memcpy(reinterpret_cast<void*>(s.cam + 0x08), s.cam_saved, sizeof s.cam_saved);
+        if (valid_ptr(s.proj)) {
+            st<float>(s.proj + 0xb4, s.offset_saved[0]);
+            st<float>(s.proj + 0xb8, s.offset_saved[1]);
+            st<uint8_t>(s.proj + 0x08, 1);  // the matrix again from the restored offset
+        }
+        s.applied = false;
+    }
+}
+
+void stereo_apply(uint64_t kit, int eye) {
+    const uint64_t info = get_scene_camera_info(kit);
+    if (!info) return;
+    const int32_t view_num = std::clamp(ld<int32_t>(info + 0x00), 0, kMaxCamSlots);
+    const uint64_t view_arr = ld<uint64_t>(info + 0x08);
+    if (!valid_ptr(view_arr)) return;
+    const float parallax = stereo::infinity_parallax();  // both eyes' parallax at infinity, fraction of the width
+    const float sign = eye == 0 ? -1.0f : 1.0f;
+    for (int i = 0; i < view_num; ++i) {
+        const uint64_t view = ld<uint64_t>(view_arr + uint64_t(i) * 8);
+        if (!valid_ptr(view) || ld<uint8_t>(view + 0x04) == 0) continue;
+        const uint64_t cam = ld<uint64_t>(view + 0x08), proj = ld<uint64_t>(view + 0x10);
+        if (!valid_ptr(cam) || !perspective_projection(proj)) continue;
+        Vec3 pos, at, up;
+        std::memcpy(&pos, reinterpret_cast<const void*>(cam + 0x38), sizeof pos);
+        std::memcpy(&at, reinterpret_cast<const void*>(cam + 0x44), sizeof at);
+        std::memcpy(&up, reinterpret_cast<const void*>(cam + 0x50), sizeof up);
+        const Vec3 d = vsub(at, pos);
+        const float dist = std::sqrt(vdot(d, d));
+        if (!(dist > 1e-3f) || !std::isfinite(dist)) continue;
+        const Vec3 z = vnorm(vsub(pos, at));
+        const Vec3 right = vnorm(vcross(up, z));
+        if (!std::isfinite(right.x) || vdot(right, right) < 0.5f) continue;
+
+        // Convergence distance C; per-eye NDC shift o = parallax (each eye moves the picture by half the total, in
+        // NDC that is the full fraction); world offset e = o * C / P00 with P00 = 1 / (tan(fovy/2) * aspect).
+        const float tan_half = ld<float>(proj + 0xac), aspect = ld<float>(proj + 0xb0);
+        const float p00 = 1.0f / (tan_half * aspect);
+        const float conv = std::max(dist * stereo::convergence_scale(), ld<float>(proj + 0x98) * 2.0f);
+        const float o = parallax;
+        const float e = o * conv / p00;
+
+        StereoSlot& s = g_stereo_slots[i];
+        s.cam = cam, s.proj = proj;
+        std::memcpy(s.cam_saved, reinterpret_cast<const void*>(cam + 0x08), sizeof s.cam_saved);
+        s.offset_saved[0] = ld<float>(proj + 0xb4);
+        s.offset_saved[1] = ld<float>(proj + 0xb8);
+        s.applied = true;
+
+        const Vec3 shift{right.x * e * sign, right.y * e * sign, right.z * e * sign};
+        write_lookat_matrix(cam, {pos.x + shift.x, pos.y + shift.y, pos.z + shift.z},
+                            {at.x + shift.x, at.y + shift.y, at.z + shift.z}, up);
+        // The left camera (moved left) sees a point at distance C on the centre line at x = +e, NDC +o: its picture
+        // must move by -o (the right one's by +o) for zero parallax at C. The offset field moves the picture by
+        // -2 * offset.x, so offset.x = -sign * o / 2.
+        st<float>(proj + 0xb4, s.offset_saved[0] - sign * o * 0.5f);
+        st<uint8_t>(proj + 0x08, 1);
+    }
+}
+
 // ---- 3D Skeleton / Model Interpolation ----------------------------------------------------------
 
 struct SkelHistory {
@@ -431,7 +530,57 @@ constexpr Fn kModelDrawerHooks[] = {
 
 bool high_fps_interp_enabled() { return nvn::frame_cap() > 60 && !plat::fast_forward(); }
 
+void proc_frame_body(CPU& c);
+
+// Stereo: two passes of the game's frame. Pass 0 is the ordinary frame (logic when due, the left eye drawn), pass 1 a
+// draw-only frame for the right eye. The framework presents a frame's picture at the start of the next frame
+// (startCommandList calls present_ for the previous command list), so a present shows what the pass before drew:
+// hook_present tells the NVN layer which eye that was (g_drawn_eye). The left picture is kept, not shown; the right
+// one's present shows both.
+int g_drawn_eye = -1;  // the eye the last pass drew: -1 mono, 0 left, 1 right
+int g_pass_eye = -1;   // the eye the current pass draws
+
 void hook_proc_frame(CPU& c) {
+    if (!stereo::active() || !g_hooks_installed) {
+        if (g_stereo_pass != -1 || g_drawn_eye != -1) {
+            stereo_restore();
+            g_stereo_pass = -1;
+            stereo::set_eye_pass(-1);
+        }
+        g_pass_eye = -1;
+        proc_frame_body(c);
+        g_drawn_eye = -1;
+        return;
+    }
+    // (the pass draws the left eye only once the movement hook has put the left eye's camera in place: a frame
+    // without a scene is drawn as it is, the same picture to both eyes)
+    g_stereo_pass = 0;
+    g_pass_eye = -1;
+    g_stereo_kit = 0;
+    // the second pass calls the guest function again: it needs the arguments (this in x0) the first one consumed
+    uint64_t saved_x[32];
+    std::memcpy(saved_x, c.x, sizeof(saved_x));
+    proc_frame_body(c);
+    g_drawn_eye = g_pass_eye;
+    if (!g_stereo_kit) {  // no scene drawn with eye cameras (a loading screen, the boot): nothing to pair
+        g_stereo_pass = -1;
+        return;
+    }
+    const bool saved_run = g_run_calc;
+    const int saved_ticks = g_ticks_this_frame;
+    g_run_calc = false;
+    g_ticks_this_frame = 0;
+    g_stereo_pass = 1;
+    g_pass_eye = 1;
+    std::memcpy(c.x, saved_x, sizeof(saved_x));
+    g_orig_proc_frame(c);
+    g_drawn_eye = 1;
+    g_run_calc = saved_run;
+    g_ticks_this_frame = saved_ticks;
+    g_stereo_pass = -1;
+}
+
+void proc_frame_body(CPU& c) {
     const uint64_t now = plat::monotonic_ns();
     if (!high_fps_interp_enabled()) {
         if (g_last_scene) {
@@ -556,6 +705,7 @@ void hook_proc_frame(CPU& c) {
 
 void hook_wait_vsync_event(CPU& c) {
     if (high_fps_interp_enabled()) return;
+    if (g_stereo_pass == 1) return;  // this pass presented the left eye, which is not shown: no vsync wait for it
     if (g_orig_wait_vsync_event) g_orig_wait_vsync_event(c);
 }
 
@@ -580,7 +730,10 @@ void hook_proc_draw(CPU& c) {
 
 void hook_present(CPU& c) {
     const uint64_t t0 = plat::monotonic_ns();
+    // (presents the picture the previous pass drew: see hook_proc_frame)
+    if (g_stereo_pass >= 0) stereo::set_eye_pass(g_drawn_eye);
     if (g_orig_present) g_orig_present(c);
+    stereo::set_eye_pass(-1);
     g_prof_present_ns += plat::monotonic_ns() - t0;
 }
 
@@ -636,7 +789,8 @@ void run_pre_draw_graphics(CPU& c, uint64_t kit) {
     g_prof_predraw_ns += plat::monotonic_ns() - t0;
 }
 
-void hook_game_system_movement(CPU& c) {
+// The game's logic for this frame; returns the scene's LiveActorKit (0: no live scene).
+uint64_t movement_body(CPU& c) {
     if (high_fps_interp_enabled()) {
         static const uint64_t wait_lag = [] {
             const char* e = std::getenv("NX_WAIT_LAG");
@@ -689,15 +843,39 @@ void hook_game_system_movement(CPU& c) {
         if (high_fps_interp_enabled() && valid_ptr(kit)) {
             camera_capture(kit);
             camera_apply(kit, g_alpha);
-            if (g_alpha < 0.999f) run_pre_draw_graphics(c, kit);
+            if (g_alpha < 0.999f && g_stereo_pass < 0) run_pre_draw_graphics(c, kit);
+        }
+        return valid_ptr(kit) ? kit : 0;
+    }
+
+    if (!valid_ptr(kit)) return 0;
+
+    camera_apply(kit, g_alpha);
+    if (g_stereo_pass < 0) run_pre_draw_graphics(c, kit);  // (stereo: once, after the eye camera is in place)
+    return kit;
+}
+
+void hook_game_system_movement(CPU& c) {
+    // Stereo: the eye camera of the last pass goes first, so the logic (and the interpolation's restore) sees the
+    // camera as the game left it.
+    stereo_restore();
+    if (g_stereo_pass == 1) {
+        // Right eye, draw only: the left eye's commands must be replayed (their uniforms copied from guest memory)
+        // before the scene's draw data is recomputed for this camera.
+        nvn::worker_finish();
+        if (valid_ptr(g_stereo_kit)) {
+            stereo_apply(g_stereo_kit, 1);
+            run_pre_draw_graphics(c, g_stereo_kit);
         }
         return;
     }
-
-    if (!valid_ptr(kit)) return;
-
-    camera_apply(kit, g_alpha);
-    run_pre_draw_graphics(c, kit);
+    const uint64_t kit = movement_body(c);
+    if (g_stereo_pass == 0 && valid_ptr(kit) && kit == g_last_ticked_kit) {
+        stereo_apply(kit, 0);
+        run_pre_draw_graphics(c, kit);
+        g_stereo_kit = kit;
+        g_pass_eye = 0;
+    }
 }
 
 bool install_hook(const LoadedModule* lm, uint64_t off, Fn hook, Fn& orig) {

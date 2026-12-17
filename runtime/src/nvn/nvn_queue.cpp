@@ -22,6 +22,7 @@
 #include "platform.h"
 #include "frametrace.h"
 #include "play.h"
+#include "stereo/stereo.h"
 #include <nx/game.h>
 
 namespace nx {
@@ -487,6 +488,16 @@ uint64_t pace_present(int interval) {
 }
 
 void QueuePresentTexture(CPU& c) {
+    // Stereo 3D: the left eye's present is not shown. Its texture is copied, in replay order, to the left picture that
+    // the right eye's present puts beside it (nvn_stereo.cpp); no pacing, no frame counted.
+    if (stereo::eye_pass() == 0) {
+        if (auto* w = get<Window>(c.x[1]); w && int(c.x[2]) >= 0 && size_t(c.x[2]) < w->textures.size()) {
+            uint64_t texture = w->textures[size_t(c.x[2])];
+            std::array<int32_t, 4> crop{w->crop[0], w->crop[1], w->crop[2], w->crop[3]};
+            worker_run([texture, crop] { gpu_stereo_capture(texture, crop.data()); });
+        }
+        return;
+    }
     // The frame's work, from the end of the last present's pacing to now (perf_hint.cpp: ADPF on Android).
     static uint64_t work_from = 0;
     uint64_t t_in = plat::monotonic_ns();
@@ -505,7 +516,11 @@ void QueuePresentTexture(CPU& c) {
         if (int(c.x[2]) >= 0 && size_t(c.x[2]) < w->textures.size()) {
             uint64_t texture = w->textures[size_t(c.x[2])];
             std::array<int32_t, 4> crop{w->crop[0], w->crop[1], w->crop[2], w->crop[3]};
-            queued[next_slot] = worker_run([texture, crop] { gpu_present(texture, crop.data()); });
+            // 0 mono; 1 the right eye of a stereo pair; 2 a mono frame while stereo is on (shown to both eyes)
+            const int stereo_kind = stereo::eye_pass() == 1 ? 1 : stereo::active() ? 2 : 0;
+            queued[next_slot] = worker_run([texture, crop, stereo_kind] {
+                gpu_present(texture, crop.data(), stereo_kind);
+            });
             next_slot ^= 1;
             submitted_present = true;
         }

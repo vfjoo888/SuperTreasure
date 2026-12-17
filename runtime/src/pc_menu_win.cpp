@@ -337,7 +337,11 @@ void paint_controls(HDC dc) {
             wcscpy_s(key_name, L"Press a key... (Esc cancels)");
         } else if (g_state.keyboard_bindings[i] > 0) {
             const UINT scan = MapVirtualKeyW(UINT(g_state.keyboard_bindings[i]), MAPVK_VK_TO_VSC);
-            if (!GetKeyNameTextW(LONG(scan << 16), key_name, int(std::size(key_name))))
+            const int key = g_state.keyboard_bindings[i];
+            if (key == VK_LBUTTON || key == VK_RBUTTON || (key >= VK_MBUTTON && key <= VK_XBUTTON2)) {
+                constexpr const wchar_t* names[] = {L"", L"Mouse L", L"Mouse R", L"", L"Mouse M", L"Mouse 4", L"Mouse 5"};
+                wcscpy_s(key_name, names[key]);
+            } else if (!GetKeyNameTextW(LONG(scan << 16), key_name, int(std::size(key_name))))
                 std::swprintf(key_name, std::size(key_name), L"Key %d", g_state.keyboard_bindings[i]);
         }
         paint_text(dc, key_name, RECT{159, top + 1, 323, top + 20}, RGB(235, 241, 251), 12, DT_CENTER);
@@ -511,6 +515,15 @@ void close_menu() {
 }
 
 LRESULT CALLBACK menu_proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    if (g_capture_device == CaptureDevice::Keyboard && g_capture_action >= 0) {
+        if (const int vk = mouse_binding_vk(msg, w)) {
+            g_state.keyboard_bindings[size_t(g_capture_action)] = vk;
+            g_capture_device = CaptureDevice::None;
+            g_capture_action = -1;
+            notify(true);
+            return msg == WM_XBUTTONDOWN ? TRUE : 0;
+        }
+    }
     switch (msg) {
         case kCaptureControllerMessage:
             if (g_capture_device == CaptureDevice::Controller && g_capture_action >= 0 &&

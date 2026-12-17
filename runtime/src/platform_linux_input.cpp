@@ -27,6 +27,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "overlay/settings.h"
 #include "platform.h"
 #include "pad_pointer.h"
+#include "mouse_rotation.h"
 #include "right_stick.h"
 #include "platform_linux.h"
 #include "svc_am.h"
@@ -150,6 +151,7 @@ void apply_settings(const overlay::Settings& s, bool persist) {
     g_mouse_gyro = s.mouse_gyro;
     g_mouse_camera = s.mouse_camera;
     if (!s.mouse_camera) g_mouse_camera_paused = false;
+    mouse_rotation::direct = s.mouse_direct;
     g_mouse_camera_button = std::clamp(s.mouse_camera_button, 0, 4);
     g_mouse_sensitivity = std::clamp(s.mouse_sensitivity, 10, 500);
     g_button_icons = std::clamp(s.button_icons, 0, 3);
@@ -310,8 +312,6 @@ bool read_sixaxis(unsigned player, SixAxisState& out) {
     }
     if (player == 0 && g_mouse_gyro.load(std::memory_order_relaxed) && !overlay::is_open() && !overlay::wants_mouse()) {
         out.connected = true;
-        g_mouse_gyro_dx.exchange(0, std::memory_order_relaxed);
-        g_mouse_gyro_dy.exchange(0, std::memory_order_relaxed);
         const int mag = g_mouse_shake_mag.exchange(0, std::memory_order_relaxed);
         static uint64_t s_shake_start_ns = 0;
         static uint64_t s_shake_until_ns = 0;
@@ -584,7 +584,7 @@ bool handle_event(const SDL_Event& e) {
             return true;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
-            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && overlay::capturing_key() && e.button.button != SDL_BUTTON_LEFT) {
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && overlay::capturing_mouse_binding() && e.button.button >= 1 && e.button.button <= 5) {
                 overlay::key_event(kMouseBindBase + int(e.button.button), overlay::KeyNone, true);
                 return true;
             }
@@ -718,6 +718,11 @@ void sample_input() {
     bool tab = false;
     float mx = 0.f, my = 0.f;
     const Uint32 mouse_mask = SDL_GetMouseState(&mx, &my);
+    bool touch_click = (mouse_mask & SDL_BUTTON_LMASK) != 0;
+    for (const auto& key : g_keyboard_move_bindings)
+        if (key.load(std::memory_order_relaxed) == kMouseBindBase + SDL_BUTTON_LEFT) touch_click = false;
+    for (const auto& key : g_key_binding)
+        if (key.load(std::memory_order_relaxed) == kMouseBindBase + SDL_BUTTON_LEFT) touch_click = false;
     const bool focused = g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
     const bool mouse_game = focused && SDL_GetMouseFocus() == g_window && !overlay::is_open() && !overlay::wants_mouse();
     if (focused && !overlay::wants_keyboard()) {
@@ -755,7 +760,7 @@ void sample_input() {
                              cam_btn == 3 ? SDL_BUTTON_X1MASK :
                              cam_btn == 4 ? SDL_BUTTON_X2MASK : 0;
     const bool cam_drag = mouse_game && cam_on &&
-        (cam_btn == 0 ? (!g_mouse_camera_paused.load(std::memory_order_relaxed) && !(mouse_mask & SDL_BUTTON_LMASK))
+        (cam_btn == 0 ? (!g_mouse_camera_paused.load(std::memory_order_relaxed) && !touch_click)
                       : ((mouse_mask & drag_mask) != 0));
     g_mouse_camera_drag.store(cam_drag, std::memory_order_relaxed);
     const int mdx = g_mouse_gyro_dx.exchange(0, std::memory_order_relaxed);
@@ -763,7 +768,7 @@ void sample_input() {
     if (cam_drag && (mdx || mdy)) {
         const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
         const float dlen = std::sqrt(float(mdx) * float(mdx) + float(mdy) * float(mdy));
-        if (dlen >= 0.5f) {
+        if (!mouse_rotation::queue(mdx, mdy, sens) && dlen >= 0.5f) {
             const float norm = std::min(1.0f, (dlen * sens) / 30.0f);
             const float out_mag = float(kStickMax) * std::min(1.0f, 0.25f * std::min(1.0f, norm * 4.0f) + 0.75f * norm);
             p.rx = int32_t(std::clamp(int64_t(p.rx) + std::lround((float(mdx) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
@@ -813,12 +818,12 @@ void sample_input() {
     if (mouse_game && cam_on && !cam_drag && !rel_active && SDL_GetWindowSize(g_window, &w, &h) && w > 0 && h > 0) {
         const int px = std::clamp(int(mx * 1280 / w), 0, 1279);
         const int py = std::clamp(int(my * 720 / h), 0, 719);
-        const bool lmb = (mouse_mask & SDL_BUTTON_LMASK) != 0;
+        const bool lmb = touch_click;
         nx::pad_pointer.set_mouse(true, px, py, lmb);
         if (lmb) touch = {true, px, py};
     } else {
         nx::pad_pointer.set_mouse(false);
-        if (mouse_game && !cam_drag && !rel_active && (mouse_mask & SDL_BUTTON_LMASK) &&
+        if (mouse_game && !cam_drag && !rel_active && touch_click &&
             SDL_GetWindowSize(g_window, &w, &h) && w > 0 && h > 0) {
             touch.down = true;
             touch.x = std::clamp(int(mx * 1280 / w), 0, 1279);

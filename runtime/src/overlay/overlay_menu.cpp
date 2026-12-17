@@ -162,10 +162,10 @@ constexpr const char* kPositions[13][4] = {
     {"左上", "右上", "左下", "右下"},
 };
 constexpr const char* kHeaders[13][2] = {
-    {"Keyboard", "Controller"}, {"Tastiera", "Controller"}, {"Tastatur", "Controller"}, {"Clavier", "Manette"},
-    {"Teclado", "Mando"}, {"키보드", "컨트롤러"}, {"キーボード", "コントローラー"}, {"لوحة المفاتيح", "وحدة التحكم"},
-    {"Клавиатура", "Контроллер"}, {"Klavye", "Kontrolcü"}, {"Toetsenbord", "Controller"},
-    {"键盘", "控制器"}, {"鍵盤", "控制器"}};
+    {"Keyboard + Mouse", "Controller"}, {"Tastiera + mouse", "Controller"}, {"Tastatur + Maus", "Controller"}, {"Clavier + souris", "Manette"},
+    {"Teclado + ratón", "Mando"}, {"키보드 + 마우스", "컨트롤러"}, {"キーボード＋マウス", "コントローラー"}, {"لوحة المفاتيح والفأرة", "وحدة التحكم"},
+    {"Клавиатура и мышь", "Контроллер"}, {"Klavye + Fare", "Kontrolcü"}, {"Toetsenbord + muis", "Controller"},
+    {"键盘和鼠标", "控制器"}, {"鍵盤和滑鼠", "控制器"}};
 // Secondary option names and section headings not covered by the main label table.
 constexpr const char* kCommon[13][12] = {
     {"Display", "Image", "Frame pacing", "Upscaling", "FSR sharpness", "Anti-aliasing", "Anisotropic filtering", "VSync", "Rumble", "Game", "Quit game", "Menu language"},
@@ -1598,6 +1598,21 @@ void controls(MenuContext& c, const Labels& l) {
              "視角旋轉鍵", "按住指定按鍵來旋轉視角（自由模式無需按住）。",
              "游標靈敏度", "移動時旋轉視角的速度。"},
         };
+        constexpr const char* kDirect[13][2] = {
+            {"Direct rotation", "Rotate the stage without the stick deadzone or speed limit."},
+            {"Rotazione diretta", "Ruota il livello senza zona morta o limite di velocità dello stick."},
+            {"Direkte Drehung", "Drehe die Welt ohne Totzone oder Geschwindigkeitslimit des Sticks."},
+            {"Rotation directe", "Tourne le niveau sans zone morte ni limite de vitesse du stick."},
+            {"Rotación directa", "Gira el nivel sin zona muerta ni límite de velocidad de la palanca."},
+            {"직접 회전", "스틱의 데드존과 속도 제한 없이 스테이지를 회전합니다."},
+            {"直接回転", "スティックの遊びや速度制限なしでステージを回転します。"},
+            {"دوران مباشر", "تدوير المرحلة دون المنطقة الميتة أو حد سرعة عصا التحكم."},
+            {"Прямое вращение", "Вращение уровня без мёртвой зоны и ограничения скорости стика."},
+            {"Doğrudan döndürme", "Bölümü analog çubuğun ölü bölgesi ve hız sınırı olmadan döndür."},
+            {"Direct draaien", "Draai het level zonder dode zone of snelheidslimiet van de stick."},
+            {"直接旋转", "旋转关卡时不受摇杆死区和速度限制。"},
+            {"直接旋轉", "旋轉關卡時不受搖桿死區和速度限制。"},
+        };
         constexpr const char* kCamFree[13] = {
             "Free", "Libero", "Frei", "Libre", "Libre", "자유", "自由", "حر", "Свободно", "Serbest", "Vrij", "自由", "自由",
         };
@@ -1608,6 +1623,9 @@ void controls(MenuContext& c, const Labels& l) {
         if (!s.mouse_camera) rows::disable_next();
         if (rows::choice(kMouseCamText[lang][2], &s.mouse_camera_button, drag_choices, 5,
                          kDefaults.mouse_camera_button, kMouseCamText[lang][3]))
+            settings_changed(true);
+        if (!s.mouse_camera) rows::disable_next();
+        if (rows::toggle(kDirect[lang][0], &s.mouse_direct, kDefaults.mouse_direct, kDirect[lang][1]))
             settings_changed(true);
         if (!s.mouse_camera) rows::disable_next();
         if (rows::integer(kMouseCamText[lang][4], &s.mouse_sensitivity, 10, 500, 10,
@@ -1851,6 +1869,7 @@ void controls(MenuContext& c, const Labels& l) {
             s.button_icons = kDefaults.button_icons;
             s.mouse_gyro = kDefaults.mouse_gyro;
             s.mouse_camera = kDefaults.mouse_camera;
+            s.mouse_direct = kDefaults.mouse_direct;
             s.mouse_camera_button = kDefaults.mouse_camera_button;
             s.mouse_sensitivity = kDefaults.mouse_sensitivity;
             s.pointer_sensitivity = kDefaults.pointer_sensitivity;

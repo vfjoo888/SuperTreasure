@@ -54,6 +54,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 #include "switch2/switch2.h"
 #include "platform.h"
 #include "pad_pointer.h"
+#include "mouse_rotation.h"
 #include "right_stick.h"
 #include "discord_rpc.h"
 #include "nextendo_client.h"
@@ -447,6 +448,8 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.keyboard_separate = s.keyboard_separate;
     o.mouse_gyro = s.mouse_gyro;
     o.mouse_camera = s.mouse_camera;
+    o.mouse_camera_button = s.mouse_camera_button;
+    o.mouse_direct = s.mouse_direct;
     o.mouse_sensitivity = s.mouse_sensitivity;
     o.pointer_sensitivity = s.pointer_sensitivity;
     o.pointer_buttons = s.pointer_buttons;
@@ -491,6 +494,8 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.keyboard_separate = o.keyboard_separate;
     s.mouse_gyro = o.mouse_gyro;
     s.mouse_camera = o.mouse_camera;
+    s.mouse_camera_button = o.mouse_camera_button;
+    s.mouse_direct = o.mouse_direct;
     s.mouse_sensitivity = o.mouse_sensitivity;
     s.pointer_sensitivity = o.pointer_sensitivity;
     s.pointer_buttons = o.pointer_buttons;
@@ -620,6 +625,7 @@ static void apply_input_bindings(const PcMenuState& state) {
     g_keyboard_separate.store(state.keyboard_separate);
     g_mouse_gyro.store(false, std::memory_order_relaxed);
     g_mouse_camera.store(state.mouse_camera, std::memory_order_relaxed);
+    mouse_rotation::direct = state.mouse_direct;
     g_mouse_camera_button.store(std::clamp(state.mouse_camera_button, 0, 4), std::memory_order_relaxed);
     if (!state.mouse_camera) g_mouse_camera_paused.store(false, std::memory_order_relaxed);
     g_mouse_sensitivity.store(std::clamp(state.mouse_sensitivity, 10, 500), std::memory_order_relaxed);
@@ -704,6 +710,7 @@ static void write_pc_settings_file(const std::filesystem::path& path, const PcMe
          << "\nhdr_highlight_saturation=" << s.hdr_highlight_saturation << '\n';
     file << "keyboard_separate=" << s.keyboard_separate << "\nmouse_gyro=" << s.mouse_gyro
          << "\nmouse_camera=" << s.mouse_camera << "\nmouse_camera_button=" << s.mouse_camera_button
+         << "\nmouse_direct=" << s.mouse_direct
          << "\nmouse_sensitivity=" << s.mouse_sensitivity
          << "\npointer_sensitivity=" << s.pointer_sensitivity
          << "\ncheat_99_lives=" << s.cheat_99_lives
@@ -787,6 +794,7 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
         else if (std::sscanf(line.c_str(), "keyboard_separate=%d", &value) == 1) state.keyboard_separate = value != 0;
         else if (std::sscanf(line.c_str(), "mouse_gyro=%d", &value) == 1) state.mouse_gyro = value != 0;
         else if (std::sscanf(line.c_str(), "mouse_camera=%d", &value) == 1) state.mouse_camera = value != 0;
+        else if (std::sscanf(line.c_str(), "mouse_direct=%d", &value) == 1) state.mouse_direct = value != 0;
         else if (std::sscanf(line.c_str(), "mouse_camera_button=%d", &value) == 1)
             state.mouse_camera_button = std::clamp(value, 0, 4);
         else if (std::sscanf(line.c_str(), "mouse_sensitivity=%d", &value) == 1)
@@ -1471,6 +1479,14 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             return TRUE;
         }
     }
+    // Capture before the settings UI consumes left/right clicks.
+    if (overlay::capturing_mouse_binding()) {
+        const int vk = mouse_binding_vk(msg, w);
+        if (vk) {
+            overlay::key_event(vk, overlay::KeyNone, true);
+            return msg == WM_XBUTTONDOWN ? TRUE : 0;
+        }
+    }
     if (overlay::enabled() && overlay::wants_mouse()) {
         ClipCursor(nullptr);
         g_mouse_gyro_has_pos.store(false, std::memory_order_relaxed);
@@ -1561,6 +1577,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             g_mouse_cam_dx.store(0, std::memory_order_relaxed);
             g_mouse_cam_dy.store(0, std::memory_order_relaxed);
         }
+        // An explicitly mapped click must not also tap the touch screen.
+        for (const auto& key : g_keyboard_move_bindings)
+            if (key.load(std::memory_order_relaxed) == VK_LBUTTON) return 0;
+        for (const auto& key : g_keyboard_bindings)
+            if (key.load(std::memory_order_relaxed) == VK_LBUTTON) return 0;
         g_mouse_left_down.store(true, std::memory_order_relaxed);
         if (cam_active && !p2_mouse) SetCursor(LoadCursorA(nullptr, IDC_ARROW));
     } else if (msg == WM_LBUTTONUP) {
@@ -1579,15 +1600,6 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             }
             SetCursor(nullptr);
         }
-    } else if (msg == WM_RBUTTONDOWN && overlay::capturing_key()) {
-        overlay::key_event(VK_RBUTTON, overlay::KeyNone, true);
-        return 0;
-    } else if (msg == WM_MBUTTONDOWN && overlay::capturing_key()) {
-        overlay::key_event(VK_MBUTTON, overlay::KeyNone, true);
-        return 0;
-    } else if (msg == WM_XBUTTONDOWN && overlay::capturing_key()) {
-        overlay::key_event(GET_XBUTTON_WPARAM(w) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2, overlay::KeyNone, true);
-        return 0;
     } else if (msg == WM_RBUTTONDOWN && !overlay::wants_mouse() && !pc_menu_open()) {
         g_mouse_right_down.store(true, std::memory_order_relaxed);
     } else if (msg == WM_RBUTTONUP) {
@@ -2650,7 +2662,7 @@ void read_pad_player(unsigned player, PadState& p) {
                 if (dx != 0 || dy != 0) {
                     const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
                     const float dlen = std::sqrt(float(dx) * float(dx) + float(dy) * float(dy));
-                    if (dlen >= 0.5f) {
+                    if (!mouse_rotation::queue(dx, dy, sens) && dlen >= 0.5f) {
                         const float norm = std::min(1.0f, (dlen * sens) / 100.0f);
                         const float out_mag = float(kStickMax) * std::min(1.0f, 0.18f * std::min(1.0f, norm * 4.0f) + 0.82f * norm);
                         p.rx = int32_t(std::clamp(int64_t(p.rx) + std::lround((float(dx) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));

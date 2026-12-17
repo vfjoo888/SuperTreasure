@@ -45,6 +45,7 @@ struct Settings {
     bool keyboard_separate = false;  // keyboard is player 1 and controllers start at player 2
     bool mouse_gyro = false;         // shake mouse to trigger SixAxis motion (hides cursor in-game)
     bool mouse_camera = false;       // control camera/pointer with mouse
+    bool mouse_direct = true;
     int mouse_camera_button = 1;     // 0 always (free look), 1 RMB, 2 MMB, 3 Mouse 4, 4 Mouse 5
     int mouse_sensitivity = 100;     // mouse camera sensitivity, percent (10..500)
     // 0 disables the binding, 1..16 select the physical button.

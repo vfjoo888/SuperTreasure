@@ -57,7 +57,7 @@ std::atomic<int32_t> g_pad_lx{0}, g_pad_ly{0};
 std::atomic<int> g_tab_request{-1};
 uint64_t g_previous_buttons = 0;
 
-int g_capture = -1;  // keyboard binding being captured
+std::atomic<int> g_capture{-1};  // keyboard binding being captured
 int g_tab = 0;
 std::atomic<int> g_title_quit_button{CtlMinus};
 
@@ -456,6 +456,10 @@ void key_event(int raw, Key key, bool down) {
     }
     if (!taking_input() && key != KeyNone) return;
     push({Event::KeyEv, raw, key, down});
+}
+bool capturing_mouse_binding() {
+    const int action = g_capture.load();
+    return action >= 0 && (action < int(kControlCount) || action >= int(kControlCount + kHotkeyCount));
 }
 bool capturing_key() { return g_capture >= 0; }
 void mouse_move(float x, float y) {

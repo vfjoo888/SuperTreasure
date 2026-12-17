@@ -814,7 +814,7 @@ std::string resolve_romfs_dir(const std::string& path) {
     return p.empty() ? path : str(p);
 }
 
-State::DlcScanResult scan_dlc_folder(const fs::path& root) {
+State::DlcScanResult scan_dlc_folder(const fs::path& root, int max_depth = 10) {
     State::DlcScanResult res;
     std::error_code ec;
     if (root.empty() || !fs::is_directory(root, ec)) return res;
@@ -823,21 +823,26 @@ State::DlcScanResult scan_dlc_folder(const fs::path& root) {
     for (size_t i = 0; i < q.size() && visited < 2000; ++i) {
         const auto [cur, depth] = q[i];
         ++visited;
-        const bool has_stage = fs::is_directory(cur / "StageData", ec);
-        const bool has_obj = fs::is_directory(cur / "ObjectData", ec);
-        const bool has_data_szs = fs::is_regular_file(cur / "data.szs", ec);
-        if (has_stage && has_obj && res.special_episode_dir.empty()) {
+        // A base RomFS also contains StageData and ObjectData. Only accept
+        // episode archives, even when both dumps are under the chosen root.
+        const auto stages = cur / "StageData";
+        if (res.special_episode_dir.empty() &&
+            (fs::is_regular_file(stages / "BigWheelStage.szs", ec) ||
+             fs::is_regular_file(stages / "DemoEndingSeason5Stage.szs", ec)) &&
+            fs::is_directory(cur / "ObjectData", ec)) {
             res.special_episode_dir = cur;
         }
-        if (has_data_szs && res.shifty_shrine_dir.empty()) {
+        if (res.shifty_shrine_dir.empty() && fs::is_regular_file(cur / "data.szs", ec))
             res.shifty_shrine_dir = cur;
-        }
         if (!res.special_episode_dir.empty() && !res.shifty_shrine_dir.empty()) break;
-        if (depth >= 6) continue;
+        if (depth >= max_depth) continue;
         for (auto it = fs::directory_iterator(cur, fs::directory_options::skip_permission_denied, ec);
              !ec && it != fs::directory_iterator(); it.increment(ec)) {
             std::error_code e2;
-            if (it->is_directory(e2)) q.push_back({it->path(), depth + 1});
+            if (!it->is_directory(e2) || it->is_symlink(e2)) continue;
+            const auto leaf = it->path().filename();
+            if (leaf != "StageData" && leaf != "ObjectData")
+                q.push_back({it->path(), depth + 1});
         }
     }
     return res;
@@ -853,33 +858,57 @@ std::string dlc_summary(const State::DlcScanResult& r) {
     return t.found_0;
 }
 
+State::DlcScanResult installed_dlcs() {
+    State::DlcScanResult result;
+    const auto root = u8(plat::data_root());
+    for (const auto& base : {root / "extract" / "aoc", root / "dlc"}) {
+        if (result.special_episode_dir.empty())
+            result.special_episode_dir = scan_dlc_folder(base / "1", 0).special_episode_dir;
+        if (result.shifty_shrine_dir.empty())
+            result.shifty_shrine_dir = scan_dlc_folder(base / "2", 0).shifty_shrine_dir;
+    }
+    return result;
+}
+
 void install_dlcs_to_data_root(const State::DlcScanResult& r) {
-    if (!r.any()) return;
     const fs::path aoc_root = u8(plat::data_root()) / "extract" / "aoc";
-    std::error_code ec;
-    auto sync_one = [&](const fs::path& src, const char* slot, bool only_data_szs) {
+    auto sync_one = [&](const fs::path& src, const char* slot, bool marker) {
         if (src.empty()) return;
         const fs::path dst = aoc_root / slot;
+        std::error_code ec;
+        if (fs::equivalent(src, dst, ec)) return;
         fs::create_directories(dst, ec);
-        if (only_data_szs) {
+        if (!ec && marker) {
             fs::copy_file(src / "data.szs", dst / "data.szs", fs::copy_options::overwrite_existing, ec);
-        } else {
-            fs::copy(src, dst, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+        } else if (!ec) {
+            for (const auto* folder : {"ObjectData", "StageData"}) {
+                fs::copy(src / folder, dst / folder, fs::copy_options::recursive |
+                         fs::copy_options::skip_symlinks | fs::copy_options::overwrite_existing, ec);
+                if (ec) break;
+            }
         }
         if (!ec) log("launcher: installed DLC slot %s from %s", slot, str(src).c_str());
         else log("launcher: failed to install DLC slot %s (%s)", slot, ec.message().c_str());
     };
     sync_one(r.special_episode_dir, "1", false);
-    const bool merged = !r.special_episode_dir.empty() && r.shifty_shrine_dir == r.special_episode_dir;
-    sync_one(r.shifty_shrine_dir, "2", merged);
+    sync_one(r.shifty_shrine_dir, "2", true);
+}
+
+void install_selected_dlcs() {
+    const auto selected = scan_dlc_folder(u8(g->config.dlc));
+    install_dlcs_to_data_root(selected);
+    g->dlc_info = installed_dlcs();
+    g->note = dlc_summary(selected.any() ? g->dlc_info : selected);
 }
 
 void refresh_input_versions() {
     g->exefs_info = inspect_exefs(u8(g->config.exefs));
     g->romfs_info = inspect_romfs(u8(g->config.romfs));
     g->pair_info = evaluate_pair(g->exefs_info, g->romfs_info);
-    g->dlc_info = !g->config.dlc.empty() ? scan_dlc_folder(u8(g->config.dlc))
-                                         : scan_dlc_folder(u8(plat::data_root()) / "extract" / "aoc");
+    g->dlc_info = installed_dlcs();
+    const auto source = scan_dlc_folder(u8(g->config.dlc));
+    if (g->dlc_info.special_episode_dir.empty()) g->dlc_info.special_episode_dir = source.special_episode_dir;
+    if (g->dlc_info.shifty_shrine_dir.empty()) g->dlc_info.shifty_shrine_dir = source.shifty_shrine_dir;
 }
 
 void refresh_status() {
@@ -1274,8 +1303,7 @@ void page_browse() {
             g->config.dlc = dir;
             save_config(g->config);
             refresh_input_versions();
-            install_dlcs_to_data_root(g->dlc_info);
-            g->note = dlc_summary(g->dlc_info);
+            install_selected_dlcs();
             log("launcher: DLCs folder %s (%s)", dir.c_str(), g->note.c_str());
         } else {
             (exefs ? g->config.exefs : g->config.romfs) = resolved_dir;
@@ -1735,9 +1763,7 @@ void page_files() {
     const char* install_dlc_lbl = dlc_lt().install_lbl;
     const std::string install_dlc_desc = std::string(dlc_lt().install_desc) + dlc_summary(g->dlc_info);
     if (rows::action(install_dlc_lbl, "", install_dlc_desc.c_str(), true, g->dlc_info.any())) {
-        install_dlcs_to_data_root(g->dlc_info);
-        refresh_input_versions();
-        g->note = dlc_summary(g->dlc_info);
+        install_selected_dlcs();
     }
     if (rows::action(lt(LtOpenDataFolder), "", (std::string(ft.open_out_desc) + cur_out).c_str(), true))
         plat::open_folder(cur_out);
@@ -2855,8 +2881,7 @@ void screen(float w, float h) {
             save_config(g->config);
             refresh_input_versions();
             if (!picked_dlc.empty()) {
-                install_dlcs_to_data_root(g->dlc_info);
-                g->note = dlc_summary(g->dlc_info);
+                install_selected_dlcs();
             }
         }
     }
@@ -2871,8 +2896,7 @@ void screen(float w, float h) {
         }
     } else if (was_running && !g->job.running) {  // a setup finished
         if (g->job.result == 0 && !g->config.dlc.empty()) {
-            g->dlc_info = scan_dlc_folder(u8(g->config.dlc));
-            install_dlcs_to_data_root(g->dlc_info);
+            install_selected_dlcs();
         }
         refresh_status();
         const int r = g->job.result;

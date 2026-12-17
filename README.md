@@ -39,7 +39,8 @@
   - Full 2P Npad support for controllers and Keyboard + Mouse.
   - When Keyboard + Mouse is assigned to Player 2, the mouse drives the 2P gyro pointer (`LMB` to shoot turnips / `ZR`, `RMB` to recenter / `R3`).
   - Automatic Windows virtual XInput fallback (Sunshine / Moonlight / ViGEmBus) alongside SDL3 gamepads, DualSense haptics, and Joy-Con pairing.
-- **Mouse-to-Touch Support**: Visible cursor with left-click touchscreen simulation on menus and touch-interactive elements.
+- **Mouse controls**: In F1 > Controls, select a keyboard action and click the left, right, middle or either side button. Binding left click replaces its touchscreen action. Choose a separate camera drag button to avoid triggering two actions.
+  - Enable Mouse control to rotate stages. Direct rotation uses mouse displacement without a stick deadzone. Turn it off to restore stick emulation.
 - **DLC Support (Special Episode & Shifty Shrine)**:
   - Dedicated **DLCs folder** selector in the launcher with automatic subfolder detection (`StageData`/`ObjectData` for *Special Episode*, `data.szs` for *Shifty Shrine*).
   - One-click **Install DLCs** without recompiling the game.
@@ -79,7 +80,7 @@ Windows and Linux builds select x86-64-v3 (AVX2) or x86-64-v2 (including SSE4.2 
 2. Open **Game files** and select:
    - **ExeFS folder** (must contain `main` and `sdk` from v1.4.2; subfolders are searched automatically).
    - **RomFS folder** (must contain `ShaderData` / `StageData` from v1.4.2; subfolders are searched automatically).
-   - **DLCs folder** *(optional)*: select the folder containing your extracted DLCs. The launcher scans subfolders, tells you which DLCs were found (*Special Episode* and/or *Shifty Shrine*), and installs them into `data/extract/aoc/` with no recompilation required.
+   - **DLCs folder** *(optional)*: select the folder containing your extracted DLCs. The launcher scans subfolders, tells you which DLCs were found (*Special Episode* and/or *Shifty Shrine*), and installs them into `data/extract/aoc/` with no recompilation required. You can also select the two extracted packs one at a time. The launcher includes previously installed packs in the total.
 3. Click **Set up game files** to recompile game code and pre-translate shaders into the output folder.
 4. *(Optional)* Open **Profiles** to create profiles or import an existing `GameData.bin` save from Eden or Ryujinx/Ryubing.
 5. Click **Play**.

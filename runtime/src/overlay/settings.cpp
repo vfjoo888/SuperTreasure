@@ -68,6 +68,7 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "keyboard_separate=%d", &v) == 1) s.keyboard_separate = v != 0;
         else if (std::sscanf(l, "mouse_gyro=%d", &v) == 1) s.mouse_gyro = v != 0;
         else if (std::sscanf(l, "mouse_camera=%d", &v) == 1) s.mouse_camera = v != 0;
+        else if (std::sscanf(l, "mouse_direct=%d", &v) == 1) s.mouse_direct = v != 0;
         else if (std::sscanf(l, "mouse_camera_button=%d", &v) == 1) s.mouse_camera_button = std::clamp(v, 0, 4);
         else if (std::sscanf(l, "mouse_sensitivity=%d", &v) == 1) s.mouse_sensitivity = std::clamp(v, 10, 500);
         else if (std::sscanf(l, "pointer_sensitivity=%d", &v) == 1) s.pointer_sensitivity = std::clamp(v, 25, 300);
@@ -141,7 +142,7 @@ bool load_settings(const std::string& path, Settings& s) {
             else if (std::sscanf(l, "pad_%d_%d=%d", &slot, &index, &binding) == 3 && slot > 0 && slot < 4 && index >= 0 && index < int(kControlCount) && binding >= 0 && binding < int(kControlCount))
                 s.pad_bindings[size_t(slot)][size_t(index)] = binding;
             else if (std::sscanf(l, "keyboard_%d=%d", &index, &binding) == 2 && index >= 0 && index < int(kControlCount) &&
-                binding >= 0 && binding <= 511)
+                binding >= 0 && (binding <= 511 || (binding >= 1001 && binding <= 1005)))
                 s.keyboard_bindings[size_t(index)] = binding;
             else if (std::sscanf(l, "controller_%d=%d", &index, &binding) == 2 && index >= 0 &&
                      index < int(kControlCount) && binding >= 0 && binding < int(kControlCount))
@@ -150,7 +151,7 @@ bool load_settings(const std::string& path, Settings& s) {
                      index < int(kHotkeyCount) && binding >= 0 && binding <= 511)
                 s.hotkey_bindings[size_t(index)] = binding;
             else if (std::sscanf(l, "keyboard_move_%d=%d", &index, &binding) == 2 && index >= 0 &&
-                     index < int(kMoveCount) && binding > 0 && binding <= 511)
+                     index < int(kMoveCount) && binding > 0 && (binding <= 511 || (binding >= 1001 && binding <= 1005)))
                 s.keyboard_move_bindings[size_t(index)] = binding;
         }
     }
@@ -178,6 +179,7 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\nmouse_gyro=" << s.mouse_gyro
       << "\nmouse_camera=" << s.mouse_camera
       << "\nmouse_camera_button=" << s.mouse_camera_button
+      << "\nmouse_direct=" << s.mouse_direct
       << "\nmouse_sensitivity=" << s.mouse_sensitivity
       << "\npointer_sensitivity=" << s.pointer_sensitivity
       << "\ncheat_99_lives=" << s.cheat_99_lives

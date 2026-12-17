@@ -33,6 +33,7 @@ struct Host {
 };
 
 bool enabled();  // NX_IMGUI_MENU, default on
+bool capturing_mouse_binding();
 bool capturing_key();  // true while the Controls tab is waiting for a key press to bind
 int menu_language();  // selected launcher / in-game menu language, 0..12
 int game_language();  // selected game text language, 0..17

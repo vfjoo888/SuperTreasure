@@ -2,6 +2,7 @@
 // overlay_vk.cpp: drawing). Everything here runs on the presenting thread.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 #include "overlay/overlay.h"
@@ -21,7 +22,7 @@ ImDrawData* build_frame(uint32_t w, uint32_t h);
 struct MenuContext {
     Settings& settings;
     const Host& host;
-    int& capture_action;       // keyboard binding being captured (-1: none)
+    std::atomic<int>& capture_action;       // keyboard binding being captured (-1: none)
     int tab_request;           // -1, or the tab to select (shoulder buttons)
     bool& open;
     float scale;     // the image height / 720

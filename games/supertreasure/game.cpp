@@ -19,6 +19,7 @@
 #include "overlay/overlay.h"
 #include "platform.h"
 #include "pad_pointer.h"
+#include "mouse_rotation.h"
 #include "title_quit.h"
 
 #include <algorithm>
@@ -583,10 +584,34 @@ void hook_present(CPU& c) {
     g_prof_present_ns += plat::monotonic_ns() - t0;
 }
 
+// KinopioBrigade 1.4.2 stores base angles in degrees. Apply mouse displacement
+// before the native update so its smoothing, zoom and stick logic still run.
+Fn orig_camera_update{}, reverse_h{}, reverse_v{};
+mouse_rotation::Delta camera_delta{};
+void hook_camera_update(CPU& c) {
+    const auto d = std::exchange(camera_delta, mouse_rotation::Delta{});
+    const auto cam = c.x[0];
+    if ((d.x || d.y) && valid_ptr(cam) && ld<uint8_t>(cam + 0x23c) && !overlay::is_open()) {
+        auto sign = [&](Fn reverse) {
+            CPU tmp = c;
+            reverse(tmp);
+            return ((tmp.x[0] & 1) != (ld<uint8_t>(cam + 0x17d) != 0)) ? -1.f : 1.f;
+        };
+        const float offset = ld<float>(cam + 0x100);
+        const float lo = ld<float>(cam + 0xe8) - offset;
+        const float hi = ld<float>(cam + 0xec) - offset;
+        if (d.y && lo <= hi)
+            st<float>(cam + 0xf0, std::clamp(ld<float>(cam + 0xf0) + sign(reverse_v) * d.y, lo, hi));
+        if (d.x) st<float>(cam + 0xf4, ld<float>(cam + 0xf4) - sign(reverse_h) * d.x);
+    }
+    orig_camera_update(c);
+}
+
 void hook_controller_calc(CPU& c) {
     if (g_run_calc) {
         ++title_quit::tick;
         g_orig_controller_calc(c);
+        camera_delta = mouse_rotation::take();
     }
 }
 
@@ -1206,6 +1231,13 @@ void install_cheat_hooks() {
         if (addr < main_info->base || addr - main_info->base >= lm->info->text_size) return nullptr;
         return lm->table[(addr - main_info->base) / 4];
     };
+    reverse_h = lookup("_ZN21alCameraPoserFunction15isReverseInputHEPKN2al11CameraPoserE");
+    reverse_v = lookup("_ZN21alCameraPoserFunction15isReverseInputVEPKN2al11CameraPoserE");
+    const auto update = find_symbol("_ZN25CameraPoserKinopioBrigade6updateEv");
+    mouse_rotation::available = g_orig_controller_calc && reverse_h && reverse_v &&
+        update == main_info->base + 0x1de30 &&
+        hook_sym("_ZN25CameraPoserKinopioBrigade6updateEv", hook_camera_update, orig_camera_update);
+    log("mouse: stage camera mode = %s", mouse_rotation::available.load() ? "direct" : "stick");
     // The title invokes the SeasonSelect wait nerve through its vtable.
     constexpr uint64_t wait = 0xdc090;
     if (g_orig_controller_calc && wait + 8 <= main_info->text_size &&

@@ -7,6 +7,16 @@
 
 namespace nx::plat {
 
+inline int mouse_binding_vk(UINT msg, WPARAM w) {
+    switch (msg) {
+        case WM_LBUTTONDOWN: return VK_LBUTTON;
+        case WM_RBUTTONDOWN: return VK_RBUTTON;
+        case WM_MBUTTONDOWN: return VK_MBUTTON;
+        case WM_XBUTTONDOWN: return GET_XBUTTON_WPARAM(w) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2;
+        default: return 0;
+    }
+}
+
 constexpr size_t kPcControlCount = 16;
 constexpr size_t kPcHotkeyCount = 6;
 constexpr size_t kPcMoveCount = 4;
@@ -53,6 +63,7 @@ struct PcMenuState {
     bool keyboard_separate = false;
     bool mouse_gyro = false;
     bool mouse_camera = false;
+    bool mouse_direct = true;
     int mouse_camera_button = 1;
     int mouse_sensitivity = 100;
     // 0 disables the binding, 1..16 select the physical button.

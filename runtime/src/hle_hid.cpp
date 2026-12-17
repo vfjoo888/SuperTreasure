@@ -28,11 +28,28 @@ namespace {
 
 using namespace plat;
 
+constexpr uint32_t kHandheldId = 0x20;
+constexpr uint32_t kStyleHandheld = 1u << 1;
 constexpr uint32_t kStyleFullKey = 1u << 0;
 constexpr uint32_t kStyleJoyDual = 1u << 2;
 constexpr uint32_t kStyleJoyLeft = 1u << 3;
 constexpr uint32_t kStyleJoyRight = 1u << 4;
 std::atomic<uint32_t> g_supported_style_set{kStyleFullKey};
+// The handheld controller is a separate guest ID, but uses host player one.
+// Fall back to the normal pad if the current scene excludes handheld style.
+bool handheld_pad() {
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+    static const bool enabled = std::getenv("NX_HANDHELD") != nullptr;
+    return enabled && (g_supported_style_set.load(std::memory_order_relaxed) & kStyleHandheld);
+#else
+    return false;
+#endif
+}
+uint32_t host_player(uint32_t id) {
+    if (!handheld_pad()) return id;
+    if (id == kHandheldId) return 0;
+    return id == 0 ? UINT32_MAX : id;
+}
 uint64_t g_sampling = 0;
 std::atomic<uint64_t> g_last_buttons{0};  // hid_buttons()
 
@@ -114,6 +131,7 @@ void GetNpadState(CPU& c) {
         if (seen.insert({id, hle_current_name()}).second) log("hid: reads id %#x via %s", id, hle_current_name());
     }
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+    id = host_player(id);
     if (id >= 4 || !player_connected(id)) return;
 #else
     if (id != 0) return;
@@ -152,7 +170,7 @@ void GetNpadStatesFullKey(CPU& c) {
     c.x[0] = out;
     c.x[1] = id_ref;
     GetNpadState(c);  // the new sample, into out[0]
-    const uint32_t id = ld<uint32_t>(id_ref);
+    const uint32_t id = host_player(ld<uint32_t>(id_ref));
     if (id >= histories.size()) { c.x[0] = 1; return; }
 #if (!defined(__linux__) || defined(__ANDROID__)) && !defined(_WIN32)
     if (id != 0) { c.x[0] = 1; return; }
@@ -168,7 +186,11 @@ void GetNpadStatesFullKey(CPU& c) {
     c.x[0] = uint64_t(count);
 }
 
-void GetNpadStatesOther(CPU& c) {
+void GetNpadStatesHandheld(CPU& c) {
+    if (handheld_pad() && c.x[2] && ld<uint32_t>(c.x[2]) == kHandheldId) {
+        GetNpadStatesFullKey(c);
+        return;
+    }
     {
         static std::set<std::pair<uint32_t, std::string>> seen;
         static std::mutex m;
@@ -347,7 +369,11 @@ void GetNpadStyleSet(CPU& c) {
     const uint32_t id = ld<uint32_t>(c.x[0]);
     if (logged++ < 4) log("hid: GetNpadStyleSet id %#x", id);
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
-    if (!player_connected(id)) {
+    if (id == kHandheldId) {
+        c.x[0] = handheld_pad() && player_connected(0) ? kStyleHandheld : 0;
+        return;
+    }
+    if ((id == 0 && handheld_pad()) || id >= 4 || !player_connected(id)) {
         c.x[0] = 0;
         return;
     }
@@ -409,6 +435,7 @@ void GetVibrationDeviceHandles(CPU& c) {  // (VibrationDeviceHandle* out, int co
     uint64_t out = c.x[0];
     int count = int(c.x[1]);
     uint32_t id = ld<uint32_t>(c.x[2]);
+    if (id == kHandheldId) id = 0;
     int n = std::clamp(count, 0, 2);
     for (int k = 0; k < n; k++) st<uint32_t>(out + 4 * uint64_t(k), kVibrationType | (id & 0xFF) << 8 | uint32_t(k) << 16);
     static bool logged = false;
@@ -504,7 +531,7 @@ void ShowControllerSupport(CPU& c) {                     // (ControllerSupportRe
     }
     if (c.x[0]) {
         st<int8_t>(c.x[0], int8_t(count));
-        st<uint32_t>(c.x[0] + 4, 0);  // selected npad id: No1
+        st<uint32_t>(c.x[0] + 4, handheld_pad() ? kHandheldId : 0);
     }
     c.x[0] = 0;
 }
@@ -602,7 +629,7 @@ NX_HLE("_ZN2nn3hid21ShowControllerSupportERKNS0_20ControllerSupportArgE", ShowCo
 NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadFullKeyStateEiRKj", GetNpadStatesFullKey);
 NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyDualStateEiRKj", GetNpadStatesFullKey);
 NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyLeftStateEiRKj", GetNpadStatesFullKey);
-NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadHandheldStateEiRKj", GetNpadStatesOther);
+NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadHandheldStateEiRKj", GetNpadStatesHandheld);
 NX_HLE("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadJoyRightStateEiRKj", GetNpadStatesFullKey);
 NX_HLE("_ZN2nn3hid15InitializeMouseEv", noop);
 NX_HLE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEi", GetMouseStates);

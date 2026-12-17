@@ -285,6 +285,11 @@ void rumble_player_hd(unsigned, const float*, const float*) {}  // no Switch 2 B
 void rumble(float low, float high) { rumble_player(0, low, high); }
 
 bool read_touch(TouchPoint& out) {
+    const auto finger = touch_panel.snapshot();
+    if (finger.down) {
+        out = {true, finger.x, finger.y};
+        return true;
+    }
     std::lock_guard lk(g_pad_lock);
     out = g_touch;
     return out.down;
@@ -527,6 +532,46 @@ void run_posted() {
     for (auto& fn : posted) fn();
 }
 
+static bool handheld_input() {
+    static const bool enabled = std::getenv("NX_HANDHELD") != nullptr;
+    return enabled;
+}
+
+static bool left_click_bound() {
+    for (const auto& key : g_keyboard_move_bindings)
+        if (key.load(std::memory_order_relaxed) == kMouseBindBase + SDL_BUTTON_LEFT) return true;
+    for (const auto& key : g_key_binding)
+        if (key.load(std::memory_order_relaxed) == kMouseBindBase + SDL_BUTTON_LEFT) return true;
+    return false;
+}
+
+// Some compositors expose a screen tap only as an absolute mouse click.
+static void mouse_contact(Uint32 type, float x, float y) {
+    if (!handheld_input()) return;
+    if (type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        touch_panel.release(SDL_MOUSE_TOUCHID, 0, false);
+        return;
+    }
+    int w, h;
+    if (!g_window || !g_window_focused.load() || overlay::wants_mouse() ||
+        SDL_GetWindowRelativeMouseMode(g_window) || !SDL_GetWindowSize(g_window, &w, &h) || w <= 0 || h <= 0) return;
+    if (type == SDL_EVENT_MOUSE_BUTTON_DOWN && !left_click_bound())
+        touch_panel.press(SDL_MOUSE_TOUCHID, 0, x / w, y / h);
+    else if (type == SDL_EVENT_MOUSE_MOTION)
+        touch_panel.move(SDL_MOUSE_TOUCHID, 0, x / w, y / h);
+}
+
+// Keep the first contact assigned to the UI or game until release.
+static bool menu_touch = false;
+static SDL_TouchID menu_device{};
+static SDL_FingerID menu_finger{};
+
+void cancel_touch() {
+    touch_panel.reset();
+    if (menu_touch) overlay::mouse_button(0, false);
+    menu_touch = false;
+}
+
 bool handle_event(const SDL_Event& e) {
     switch (e.type) {
         case SDL_EVENT_TEXT_INPUT: {
@@ -570,7 +615,44 @@ bool handle_event(const SDL_Event& e) {
             if (overlay::enabled() && !e.key.repeat) overlay::key_event(int(e.key.scancode), menu_key(e.key.key), down);
             return true;
         }
+        case SDL_EVENT_FINGER_DOWN:
+        case SDL_EVENT_FINGER_MOTION:
+        case SDL_EVENT_FINGER_UP:
+        case SDL_EVENT_FINGER_CANCELED: {
+            const auto& t = e.tfinger;
+            if (!g_window || t.touchID == SDL_MOUSE_TOUCHID ||
+                (t.windowID && t.windowID != SDL_GetWindowID(g_window))) return false;
+            const bool start = e.type == SDL_EVENT_FINGER_DOWN;
+            const bool cancel = e.type == SDL_EVENT_FINGER_CANCELED;
+            const bool end = cancel || e.type == SDL_EVENT_FINGER_UP;
+            if (start && (!g_window_focused.load() ||
+                          SDL_GetTouchDeviceType(t.touchID) != SDL_TOUCH_DEVICE_DIRECT)) return false;
+            if (menu_touch) {
+                if (menu_device != t.touchID || menu_finger != t.fingerID) return true;
+            } else if (start && overlay::wants_mouse()) {
+                touch_panel.reset();
+                menu_touch = true;
+                menu_device = t.touchID;
+                menu_finger = t.fingerID;
+            }
+            if (menu_touch) {
+                int w, h;
+                if (!cancel && SDL_GetWindowSizeInPixels(g_window, &w, &h))
+                    overlay::mouse_move(t.x * w, t.y * h);
+                if (start || end) overlay::mouse_button(0, start);
+                if (end) menu_touch = false;
+            } else if (end) {
+                touch_panel.release(t.touchID, t.fingerID, cancel);
+            } else if (start) {
+                touch_panel.press(t.touchID, t.fingerID, t.x, t.y);
+            } else {
+                touch_panel.move(t.touchID, t.fingerID, t.x, t.y);
+            }
+            return true;
+        }
         case SDL_EVENT_MOUSE_MOTION:
+            if (e.motion.which == SDL_TOUCH_MOUSEID) return true;
+            if (e.motion.state & SDL_BUTTON_LMASK) mouse_contact(e.type, e.motion.x, e.motion.y);
             if (overlay::wants_mouse() && g_window) {
                 float d = SDL_GetWindowPixelDensity(g_window);
                 overlay::mouse_move(e.motion.x * d, e.motion.y * d);
@@ -584,6 +666,8 @@ bool handle_event(const SDL_Event& e) {
             return true;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (e.button.which == SDL_TOUCH_MOUSEID) return true;
+            if (e.button.button == SDL_BUTTON_LEFT) mouse_contact(e.type, e.button.x, e.button.y);
             if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && overlay::capturing_mouse_binding() && e.button.button >= 1 && e.button.button <= 5) {
                 overlay::key_event(kMouseBindBase + int(e.button.button), overlay::KeyNone, true);
                 return true;
@@ -718,11 +802,7 @@ void sample_input() {
     bool tab = false;
     float mx = 0.f, my = 0.f;
     const Uint32 mouse_mask = SDL_GetMouseState(&mx, &my);
-    bool touch_click = (mouse_mask & SDL_BUTTON_LMASK) != 0;
-    for (const auto& key : g_keyboard_move_bindings)
-        if (key.load(std::memory_order_relaxed) == kMouseBindBase + SDL_BUTTON_LEFT) touch_click = false;
-    for (const auto& key : g_key_binding)
-        if (key.load(std::memory_order_relaxed) == kMouseBindBase + SDL_BUTTON_LEFT) touch_click = false;
+    const bool touch_click = (mouse_mask & SDL_BUTTON_LMASK) && !left_click_bound();
     const bool focused = g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
     const bool mouse_game = focused && SDL_GetMouseFocus() == g_window && !overlay::is_open() && !overlay::wants_mouse();
     if (focused && !overlay::wants_keyboard()) {
@@ -815,7 +895,10 @@ void sample_input() {
     TouchPoint touch{};
     int w = 0, h = 0;
     const bool rel_active = g_window && SDL_GetWindowRelativeMouseMode(g_window);
-    if (mouse_game && cam_on && !cam_drag && !rel_active && SDL_GetWindowSize(g_window, &w, &h) && w > 0 && h > 0) {
+    if (handheld_input()) {
+        // The panel already owns both physical and emulated contacts.
+        nx::pad_pointer.set_mouse(false);
+    } else if (mouse_game && cam_on && !cam_drag && !rel_active && SDL_GetWindowSize(g_window, &w, &h) && w > 0 && h > 0) {
         const int px = std::clamp(int(mx * 1280 / w), 0, 1279);
         const int py = std::clamp(int(my * 720 / h), 0, 719);
         const bool lmb = touch_click;
@@ -855,6 +938,7 @@ void sample_input() {
 }
 
 void set_window_focused(bool focused) {
+    if (!focused) cancel_touch();
     g_window_focused.store(focused, std::memory_order_relaxed);
     std::lock_guard lk(g_settings_lock);
     update_audio_gain(g_settings);

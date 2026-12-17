@@ -2,6 +2,27 @@
 using namespace nx::plat;
 
 int main() {
+    nx::TouchPanel screen;
+    screen.press(3, 0, .5f, .5f);
+    screen.release(3, 0, false);
+    auto tap = screen.tick();
+    if (!tap.down || tap.x != 640 || tap.y != 360 || screen.tick().down) return 30;
+    screen.press(3, 1, 0, 0);
+    screen.press(3, 2, .5f, .5f);
+    screen.release(3, 2, false);
+    auto drag = screen.tick();
+    if (!drag.down || drag.x || drag.y) return 31;
+    screen.move(3, 1, 1.f, 1.1f);
+    drag = screen.tick();
+    if (!drag.down || drag.x != 1279 || drag.y != 719) return 32;
+    screen.release(3, 1, false);
+    screen.press(3, 3, .25f, .75f);
+    if (screen.tick().down || !screen.tick().down) return 33;
+    screen.reset();
+    if (screen.snapshot().down || screen.tick().down) return 34;
+    screen.press(4, 1, .5f, .5f);
+    screen.release(4, 1, true);
+    if (screen.tick().down) return 35;
     nx::PadPointer cursor;
     uint64_t now = 1;
     auto poll = [&](uint64_t keys, int rx = 0, int ry = 0, bool menu = false) {

@@ -614,6 +614,18 @@ int main() {
     sigaction(SIGILL, &sa, nullptr);
     sigaction(SIGFPE, &sa, nullptr);
 
+    // Route the touchscreen separately from real mouse bindings and camera input.
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    if (const char* mode = std::getenv("NX_HANDHELD")) {
+        if (!std::strcmp(mode, "0")) unsetenv("NX_HANDHELD");
+    } else {
+        const char* deck = std::getenv("SteamDeck");
+        std::string model;
+        std::ifstream product("/sys/class/dmi/id/product_name");
+        std::getline(product, model);
+        if ((deck && !std::strcmp(deck, "1")) || model == "Jupiter" || model == "Galileo")
+            setenv("NX_HANDHELD", "1", 0);
+    }
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
@@ -622,6 +634,7 @@ int main() {
 
     nx::plat::make_dirs(nx::plat::data_root());
     nx::plat::start_memory_guard();  // before anything can grow: a leak must never freeze the machine
+    nx::log("input: native touchscreen, controller mode %s", std::getenv("NX_HANDHELD") ? "handheld" : "docked");
     nx::plat::linux_host::load_player_settings();
     nx::plat::linux_host::sample_input();
 
@@ -664,6 +677,7 @@ int main() {
                 exit_process(0);
             case SDL_EVENT_WINDOW_MINIMIZED:
                 g_minimized = true;
+                linux_host::cancel_touch();
                 break;
             case SDL_EVENT_WINDOW_RESTORED:
             case SDL_EVENT_WINDOW_SHOWN:

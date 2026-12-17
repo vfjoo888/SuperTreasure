@@ -610,6 +610,10 @@ void hook_camera_update(CPU& c) {
 void hook_controller_calc(CPU& c) {
     if (g_run_calc) {
         ++title_quit::tick;
+#if defined(__linux__) && !defined(__ANDROID__)
+        if (overlay::wants_mouse()) touch_panel.reset();
+        else touch_panel.tick();
+#endif
         g_orig_controller_calc(c);
         camera_delta = mouse_rotation::take();
     }

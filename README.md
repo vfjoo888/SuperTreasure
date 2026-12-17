@@ -99,11 +99,14 @@ Windows and Linux builds select x86-64-v3 (AVX2) or x86-64-v2 (including SSE4.2 
 | **A / B / X / Y** | `Space` / `Shift` / `J` / `K` | Rebindable in `F1 > Controls` |
 | **L / R / ZL / ZR** | `Q` / `E` / `Z` / `C` | Rebindable in `F1 > Controls` |
 | **Plus / Minus** | `Enter` / `Esc` | Rebindable in `F1 > Controls` |
-| **Touchscreen** | `Left Click` | Simulates Switch touch at cursor position |
+| **Touchscreen** | Tap or drag on Linux | Use the screen directly without toggling the stick pointer. Steam Deck defaults to handheld mode. |
+| **Mouse touch** | `Left Click` | Simulates Switch touch at cursor position unless rebound. |
 | **Show/hide game pointer (Player 1)** | `F6` or `L3 / LS click` | Toggle visibility independently of R3. While hidden, the right stick controls the camera. Rebind in `F1 > Controls` under the selected controller or Hotkeys. Choose `—` to free the controller button. |
 | **Controller touch (Player 1)** | `R3 / RS click` | Toggle between camera and pointer on Windows and Linux. Move the in-game pointer with the right stick. Gyro input pauses while pointer mode is active. Press `ZR / R2 / RT` to tap or hold it to drag. Click R3 again before rotating mechanisms. |
 
 ---
+
+**Steam Deck** — Tap or drag directly on the screen. If Steam sends mouse clicks instead, leave left click unbound and disable mouse camera capture. To force handheld mode in Steam launch options, use `NX_HANDHELD=1 %command%`. To use docked mode with an external controller, use `NX_HANDHELD=0 %command%`. Restart the game after changing modes.
 
 ## Building from Source (Windows)
 

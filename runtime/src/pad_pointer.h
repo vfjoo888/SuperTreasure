@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <atomic>
 #include <mutex>
 #include "platform.h"
+#include "touch_panel.h"
 
 namespace nx {
 
@@ -62,6 +64,16 @@ public:
     }
 
     PointerSnapshot snapshot() {
+#if defined(__linux__) && !defined(__ANDROID__)
+        // Physical contact bypasses stick visibility. In handheld mode the
+        // game reads the panel directly, so leave its gyro hooks inactive.
+        const auto touch = touch_panel.snapshot();
+        if (touch.down) {
+            static const bool handheld = std::getenv("NX_HANDHELD") != nullptr;
+            if (handheld) return {};
+            return {true, true, touch.x, touch.y};
+        }
+#endif
         std::lock_guard guard(lock);
         if (state.hidden) return {false, false, state.x, state.y, true};
         if (mouse_active_) return {true, mouse_down_ && !block_mouse, mouse_x_, mouse_y_};

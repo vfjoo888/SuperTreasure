@@ -163,6 +163,10 @@ struct State {
     alignas(16) unsigned char weaver_mem[4096];  // the weaver object (a pimpl: 8 bytes in SR 1.x; room to spare)
     bool weaver_live = false;
     HWND hwnd = nullptr;
+    // setWindow re-reads the window's place on the display: about 4.6 ms a call (SpatialLabs 1.x, 3840 x 2160), so
+    // it is called when the weaver is made and when the window moves or is resized, not before every weave
+    bool window_known = false;
+    RECT window_rect{};
 
     uint32_t w = 0, h = 0;
     ID3D11Texture2D* in = nullptr;  // views side by side, 2w x h
@@ -414,6 +418,7 @@ bool create_weaver(uint32_t w, uint32_t h, char* err, int len) {
     });
     if (!ok) return set_err(err, len, "creating the weaver failed: %s", exception_text(t_exception_code)), false;
     S.weaver_live = true;
+    S.window_known = false;  // (the new weaver is told the window at its first weave)
     // the views hold sRGB-encoded colours in a UNORM texture: the weaver blends in linear light
     if (S.set_srgb) guarded([] { S.set_srgb(S.weaver_mem, true, true); });
     if (S.set_latency) guarded([] { S.set_latency(S.weaver_mem, 2); });  // woven now, on screen about 2 frames later
@@ -515,7 +520,14 @@ bool resize(uint32_t w, uint32_t h, void** input_handle, void** output_handle, c
 
 bool weave(char* err, int err_len) {
     if (!S.weaver_live || !S.out_rtv) return set_err(err, err_len, "not initialized"), false;
-    if (S.set_window) guarded([] { S.set_window(S.weaver_mem, S.hwnd); });
+    if (S.set_window) {
+        RECT r{};
+        if (!GetWindowRect(S.hwnd, &r) || !S.window_known || std::memcmp(&r, &S.window_rect, sizeof r) != 0) {
+            guarded([] { S.set_window(S.weaver_mem, S.hwnd); });
+            S.window_rect = r;
+            S.window_known = true;
+        }
+    }
     S.ctx->OMSetRenderTargets(1, &S.out_rtv, nullptr);
     D3D11_VIEWPORT vp{0.0f, 0.0f, float(S.w), float(S.h), 0.0f, 1.0f};
     S.ctx->RSSetViewports(1, &vp);

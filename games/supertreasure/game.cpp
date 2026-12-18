@@ -862,6 +862,8 @@ void hook_game_system_movement(CPU& c) {
     if (g_stereo_pass == 1) {
         // Right eye, draw only: the left eye's commands must be replayed (their uniforms copied from guest memory)
         // before the scene's draw data is recomputed for this camera.
+        // All of it: with wait_submits_behind(1) the replay read light data (agl::lght::LightPrePass::updateViewGPU)
+        // while it was rewritten for the other eye: bricks shimmered.
         nvn::worker_finish();
         if (valid_ptr(g_stereo_kit)) {
             stereo_apply(g_stereo_kit, 1);

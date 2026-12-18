@@ -290,6 +290,7 @@ void camera_apply(uint64_t kit, float alpha) {
 
 int g_stereo_pass = -1;  // -1 mono, 0 left eye (logic + draw), 1 right eye (draw only)
 uint64_t g_stereo_kit = 0;
+int g_right_eye_half = -1;  // draw_buffer_half of the last right eye
 
 struct StereoSlot {
     uint64_t cam = 0, proj = 0;
@@ -789,6 +790,15 @@ void run_pre_draw_graphics(CPU& c, uint64_t kit) {
     g_prof_predraw_ns += plat::monotonic_ns() - t0;
 }
 
+// The half of the double buffers the scene draws with now, as al::ShadowMaskKeeper counts it (-1: none):
+// preDrawGraphics swaps them all (projected shadows, the models' view data, ...).
+int draw_buffer_half(uint64_t kit) {
+    const uint64_t gfx = valid_ptr(kit) ? ld<uint64_t>(kit + 0x20) : 0;
+    const uint64_t shadows = valid_ptr(gfx) ? ld<uint64_t>(gfx + 0xa0) : 0;  // al::ShadowDirector
+    const uint64_t masks = valid_ptr(shadows) ? ld<uint64_t>(shadows + 0x08) : 0;
+    return valid_ptr(masks) ? ld<int32_t>(masks + 0x15a8) : -1;
+}
+
 // The game's logic for this frame; returns the scene's LiveActorKit (0: no live scene).
 uint64_t movement_body(CPU& c) {
     if (high_fps_interp_enabled()) {
@@ -868,11 +878,17 @@ void hook_game_system_movement(CPU& c) {
         if (valid_ptr(g_stereo_kit)) {
             stereo_apply(g_stereo_kit, 1);
             run_pre_draw_graphics(c, g_stereo_kit);
+            g_right_eye_half = draw_buffer_half(g_stereo_kit);
         }
         return;
     }
     const uint64_t kit = movement_body(c);
     if (g_stereo_pass == 0 && valid_ptr(kit) && kit == g_last_ticked_kit) {
+        // The last frame's right eye may still be replayed from one half of the double buffers; this eye needs the
+        // other. The logic's own preDrawGraphics may have swapped them already, and the one below swaps them back:
+        // the right eye then showed the left one's projected shadows (under moving platforms). So once more.
+        const int half = draw_buffer_half(kit);
+        if (half >= 0 && half != g_right_eye_half) run_pre_draw_graphics(c, kit);
         stereo_apply(kit, 0);
         run_pre_draw_graphics(c, kit);
         g_stereo_kit = kit;

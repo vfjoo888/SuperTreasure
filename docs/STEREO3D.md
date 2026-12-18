@@ -72,3 +72,9 @@ on the 3D display, windowed or fullscreen; the weaver follows the window's posit
   the replay be one submit behind gave 205.7 fps there, but made the stonework shimmer: one eye's pass rewrote
   light data (the light pre-pass's view data) that the other's replay still needed.
   Check a change here with frames some way apart (every 37th): dumping every third frame stalls the game and hides it.
+- What the game does keep twice (its projected shadows, the models' view data) is swapped by `preDrawGraphics`, and each
+  eye must use the other half than the eye before it: the left eye starts while the last frame's right eye may still be
+  replayed. On a frame with logic the game has already swapped them once, so the left eye's pass swaps them once more
+  (`draw_buffer_half` in game.cpp). Without it the right eye showed pieces of the left one's shadows under moving
+  platforms (Secret of the Inverted Pyramid). Waiting for the right eye's replay instead cures it too, but costs about
+  16% of the frame rate there.

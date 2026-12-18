@@ -64,3 +64,21 @@ on the 3D display, windowed or fullscreen; the weaver follows the window's posit
   texture, the SR weaver weaves them into a second shared texture, and Vulkan presents that. The SR runtime is MSVC
   C++, so its classes are called through their exported member functions, each call inside a small SEH frame of the
   game's own: an error the runtime throws (no service, no display) turns into a message instead of a crash.
+  The weaver is told the game's window (`setWindow`) when it is made and when the window moves or is resized, not
+  before every weave: that call takes about 4.6 ms, and made every frame it held LeiaSR to about 90 frames a second
+  in a course (Wingo's Watchtower, 3840 x 2160, RTX 5090, frame cap 240: 92.8 fps, 1% low 58.9). Now 168.6 fps, 1%
+  low 131.1.
+- The right eye's pass waits until the left eye's commands are replayed (about 3.3 ms a frame in that course). Letting
+  the replay be one submit behind gave 205.7 fps there, but made the stonework shimmer: one eye's pass rewrote
+  light data (the light pre-pass's view data) that the other's replay still needed.
+  Check a change here with frames some way apart (every 37th): dumping every third frame stalls the game and hides it.
+- What the game does keep twice (its projected shadows, the models' view data) is swapped by `preDrawGraphics`, and each
+  eye must use the other half than the eye before it: the left eye starts while the last frame's right eye may still be
+  replayed. On a frame with logic the game has already swapped them once, so the left eye's pass swaps them once more
+  (`draw_buffer_half` in game.cpp). Without it the right eye showed pieces of the left one's shadows under moving
+  platforms (Secret of the Inverted Pyramid). Waiting for the right eye's replay instead cures it too, but costs about
+  16% of the frame rate there.
+- The light pre-pass has two halves as well, with an index of its own, swapped by the logic only: both eyes drew with the
+  same one, and the next left eye rewrote it while the right one was still replayed. The light of Toad's headlamp then
+  flickered in the right eye (Plucky Pass Beginnings, on the wall ahead of Toad). Now the left eye always takes half 0 and
+  the right eye half 1 (`run_pre_draw_graphics`).

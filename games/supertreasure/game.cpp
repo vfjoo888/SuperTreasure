@@ -290,6 +290,7 @@ void camera_apply(uint64_t kit, float alpha) {
 
 int g_stereo_pass = -1;  // -1 mono, 0 left eye (logic + draw), 1 right eye (draw only)
 uint64_t g_stereo_kit = 0;
+int g_right_eye_half = -1;  // draw_buffer_half of the last right eye
 
 struct StereoSlot {
     uint64_t cam = 0, proj = 0;
@@ -772,7 +773,10 @@ void hook_controller_calc(CPU& c) {
     }
 }
 
-void run_pre_draw_graphics(CPU& c, uint64_t kit) {
+// light_half: the half of the light pre-pass's double buffers this frame is drawn with (LightPrePass::calc swaps them;
+// calcContext_ takes the half from +0x8d4). Stereo gives each eye its own: the view's light data is written while drawing,
+// and the last frame's right eye may still be replayed from it. -1 keeps the one the logic left.
+void run_pre_draw_graphics(CPU& c, uint64_t kit, int light_half = -1) {
     if (!g_fn_pre_draw_graphics || !valid_ptr(kit)) return;
     const uint64_t t0 = plat::monotonic_ns();
     const uint64_t gfx = ld<uint64_t>(kit + 0x20);
@@ -780,13 +784,24 @@ void run_pre_draw_graphics(CPU& c, uint64_t kit) {
     const uint64_t light_pre_pass = valid_ptr(light_keeper) ? ld<uint64_t>(light_keeper + 0x20) : 0;
     const uint32_t saved_light_idx = valid_ptr(light_pre_pass) ? ld<uint32_t>(light_pre_pass + 0x8d4) : 0;
 
+    if (valid_ptr(light_pre_pass) && light_half >= 0) st<uint32_t>(light_pre_pass + 0x8d4, uint32_t(1 - light_half));
+
     const uint64_t saved_x0 = c.x[0];
     c.x[0] = kit;
     g_fn_pre_draw_graphics(c);
     c.x[0] = saved_x0;
 
-    if (valid_ptr(light_pre_pass)) st<uint32_t>(light_pre_pass + 0x8d4, saved_light_idx);
+    if (valid_ptr(light_pre_pass) && light_half < 0) st<uint32_t>(light_pre_pass + 0x8d4, saved_light_idx);
     g_prof_predraw_ns += plat::monotonic_ns() - t0;
+}
+
+// The half of the double buffers the scene draws with now, as al::ShadowMaskKeeper counts it (-1: none):
+// preDrawGraphics swaps them all (projected shadows, the models' view data, ...).
+int draw_buffer_half(uint64_t kit) {
+    const uint64_t gfx = valid_ptr(kit) ? ld<uint64_t>(kit + 0x20) : 0;
+    const uint64_t shadows = valid_ptr(gfx) ? ld<uint64_t>(gfx + 0xa0) : 0;  // al::ShadowDirector
+    const uint64_t masks = valid_ptr(shadows) ? ld<uint64_t>(shadows + 0x08) : 0;
+    return valid_ptr(masks) ? ld<int32_t>(masks + 0x15a8) : -1;
 }
 
 // The game's logic for this frame; returns the scene's LiveActorKit (0: no live scene).
@@ -862,17 +877,25 @@ void hook_game_system_movement(CPU& c) {
     if (g_stereo_pass == 1) {
         // Right eye, draw only: the left eye's commands must be replayed (their uniforms copied from guest memory)
         // before the scene's draw data is recomputed for this camera.
+        // All of it: with wait_submits_behind(1) the replay read light data (agl::lght::LightPrePass::updateViewGPU)
+        // while it was rewritten for the other eye: bricks shimmered.
         nvn::worker_finish();
         if (valid_ptr(g_stereo_kit)) {
             stereo_apply(g_stereo_kit, 1);
-            run_pre_draw_graphics(c, g_stereo_kit);
+            run_pre_draw_graphics(c, g_stereo_kit, 1);
+            g_right_eye_half = draw_buffer_half(g_stereo_kit);
         }
         return;
     }
     const uint64_t kit = movement_body(c);
     if (g_stereo_pass == 0 && valid_ptr(kit) && kit == g_last_ticked_kit) {
+        // The last frame's right eye may still be replayed from one half of the double buffers; this eye needs the
+        // other. The logic's own preDrawGraphics may have swapped them already, and the one below swaps them back:
+        // the right eye then showed the left one's projected shadows (under moving platforms). So once more.
+        const int half = draw_buffer_half(kit);
+        if (half >= 0 && half != g_right_eye_half) run_pre_draw_graphics(c, kit);
         stereo_apply(kit, 0);
-        run_pre_draw_graphics(c, kit);
+        run_pre_draw_graphics(c, kit, 0);  // (lights: with one half for both eyes, Toad's headlamp flickered in the right one)
         g_stereo_kit = kit;
         g_pass_eye = 0;
     }

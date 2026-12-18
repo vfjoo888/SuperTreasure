@@ -78,3 +78,7 @@ on the 3D display, windowed or fullscreen; the weaver follows the window's posit
   (`draw_buffer_half` in game.cpp). Without it the right eye showed pieces of the left one's shadows under moving
   platforms (Secret of the Inverted Pyramid). Waiting for the right eye's replay instead cures it too, but costs about
   16% of the frame rate there.
+- The light pre-pass has two halves as well, with an index of its own, swapped by the logic only: both eyes drew with the
+  same one, and the next left eye rewrote it while the right one was still replayed. The light of Toad's headlamp then
+  flickered in the right eye (Plucky Pass Beginnings, on the wall ahead of Toad). Now the left eye always takes half 0 and
+  the right eye half 1 (`run_pre_draw_graphics`).

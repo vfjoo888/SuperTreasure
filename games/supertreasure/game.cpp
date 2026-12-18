@@ -773,7 +773,10 @@ void hook_controller_calc(CPU& c) {
     }
 }
 
-void run_pre_draw_graphics(CPU& c, uint64_t kit) {
+// light_half: the half of the light pre-pass's double buffers this frame is drawn with (LightPrePass::calc swaps them;
+// calcContext_ takes the half from +0x8d4). Stereo gives each eye its own: the view's light data is written while drawing,
+// and the last frame's right eye may still be replayed from it. -1 keeps the one the logic left.
+void run_pre_draw_graphics(CPU& c, uint64_t kit, int light_half = -1) {
     if (!g_fn_pre_draw_graphics || !valid_ptr(kit)) return;
     const uint64_t t0 = plat::monotonic_ns();
     const uint64_t gfx = ld<uint64_t>(kit + 0x20);
@@ -781,12 +784,14 @@ void run_pre_draw_graphics(CPU& c, uint64_t kit) {
     const uint64_t light_pre_pass = valid_ptr(light_keeper) ? ld<uint64_t>(light_keeper + 0x20) : 0;
     const uint32_t saved_light_idx = valid_ptr(light_pre_pass) ? ld<uint32_t>(light_pre_pass + 0x8d4) : 0;
 
+    if (valid_ptr(light_pre_pass) && light_half >= 0) st<uint32_t>(light_pre_pass + 0x8d4, uint32_t(1 - light_half));
+
     const uint64_t saved_x0 = c.x[0];
     c.x[0] = kit;
     g_fn_pre_draw_graphics(c);
     c.x[0] = saved_x0;
 
-    if (valid_ptr(light_pre_pass)) st<uint32_t>(light_pre_pass + 0x8d4, saved_light_idx);
+    if (valid_ptr(light_pre_pass) && light_half < 0) st<uint32_t>(light_pre_pass + 0x8d4, saved_light_idx);
     g_prof_predraw_ns += plat::monotonic_ns() - t0;
 }
 
@@ -877,7 +882,7 @@ void hook_game_system_movement(CPU& c) {
         nvn::worker_finish();
         if (valid_ptr(g_stereo_kit)) {
             stereo_apply(g_stereo_kit, 1);
-            run_pre_draw_graphics(c, g_stereo_kit);
+            run_pre_draw_graphics(c, g_stereo_kit, 1);
             g_right_eye_half = draw_buffer_half(g_stereo_kit);
         }
         return;
@@ -890,7 +895,7 @@ void hook_game_system_movement(CPU& c) {
         const int half = draw_buffer_half(kit);
         if (half >= 0 && half != g_right_eye_half) run_pre_draw_graphics(c, kit);
         stereo_apply(kit, 0);
-        run_pre_draw_graphics(c, kit);
+        run_pre_draw_graphics(c, kit, 0);  // (lights: with one half for both eyes, Toad's headlamp flickered in the right one)
         g_stereo_kit = kit;
         g_pass_eye = 0;
     }

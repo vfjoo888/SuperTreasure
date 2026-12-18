@@ -380,6 +380,31 @@ if(NX_GAME_LIBRARY)
         list(APPEND NX_RUNTIME_SOURCES runtime/src/launcher/update_appimage.c)  # (an AppImage updates itself)
     endif()
 endif()
+# Older Linux compilers (including Mint's Clang 18) lack #embed.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+   ((CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 19) OR
+    (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 15)))
+    function(nx_menu_font name path)
+        set(font "${CMAKE_SOURCE_DIR}/third_party/fonts/${path}.ttf")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${font}")
+        file(READ "${font}" bytes HEX)
+        string(REGEX REPLACE "(..)" "0x\\1," bytes "${bytes}")
+        set(menu_fonts "${menu_fonts}const unsigned char ${name}[] = {${bytes}};\n" PARENT_SCOPE)
+    endfunction()
+    nx_menu_font(kBodyFont Nunito/Nunito-SemiBold)
+    nx_menu_font(kTitleFont Nunito/Nunito-ExtraBold)
+    foreach(script JP KR SC Sans Arabic)
+        if(script STREQUAL "Sans")
+            nx_menu_font(kNotoMenuSans NotoFallback/NotoSans-menu)
+        else()
+            nx_menu_font(kNotoMenu${script} NotoFallback/NotoSans${script}-menu)
+        endif()
+    endforeach()
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/menu_fonts.inc" CONTENT "${menu_fonts}")
+    set_source_files_properties(runtime/src/overlay/overlay_ui.cpp PROPERTIES
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}" COMPILE_DEFINITIONS NX_GENERATED_MENU_FONTS)
+endif()
+
 # The release's version (VERSION): the launcher shows it, the updater compares it with the newest release's.
 file(STRINGS "${CMAKE_SOURCE_DIR}/VERSION" NX_VERSION LIMIT_COUNT 1)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/VERSION")

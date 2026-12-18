@@ -81,6 +81,7 @@ void fxaa_release();
 void set_anisotropy(int level);
 // nvn_image.cpp: shadow map resolution multiplier (1, 2, 4); applies on texture creation / restart.
 void set_shadow_scale(int mult);
+int shadow_scale_multiplier();
 // The player's VSync (0 On: FIFO, 1 Fast: MAILBOX else IMMEDIATE, 2 Adaptive: FIFO_RELAXED, 3 Off: IMMEDIATE);
 // a change re-makes the swapchain at the next present. NX_VSYNC=on|fast|adaptive|off overrides it.
 void set_vsync(int mode);

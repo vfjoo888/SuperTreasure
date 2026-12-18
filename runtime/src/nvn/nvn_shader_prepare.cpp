@@ -396,8 +396,9 @@ void prepare_shader_catalog() {
 #else
     const bool amd_win = false;
 #endif
-    std::snprintf(marker_name, sizeof marker_name, "/shader_prepare_%s%s%04x_%04x_%08x_%016llx.done",
+    std::snprintf(marker_name, sizeof marker_name, "/shader_prepare_%s%s%s%04x_%04x_%08x_%016llx.done",
                   gpl ? "gpl_" : "", uw_fragcoord_x_on() ? "uw_" : "",
+                  shadow_filter_taps() == 4 ? "shadow4_" : shadow_filter_taps() == 2 ? "shadow2_" : "",
                   props.vendorID, props.deviceID, props.driverVersion, (unsigned long long)fingerprint);
     const std::string marker = plat::data_root() + marker_name;
     if (marker_exists(marker)) return;

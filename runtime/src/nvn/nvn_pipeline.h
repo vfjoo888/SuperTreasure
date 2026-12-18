@@ -110,6 +110,9 @@ bool depth_remap();  // NX_CLIP_Z_PATCH: clip z -w..w mapped in the vertex shade
 bool shadow_coord_debug_on();
 bool patch_clip_z(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);  // nvn_spirv_clip.cpp
 void clip_z_module(const ShaderInfo* s, std::vector<uint32_t>& code);             // patch_clip_z if depth_remap
+// nvn_spirv_shadow.cpp: shadow map samples averaged over the texel of the game's own map they stand for, `taps` a side.
+bool patch_shadow_filter(const std::vector<uint32_t>& in, uint32_t taps, std::vector<uint32_t>& out);
+int shadow_filter_taps();  // the shadow resolution setting; 1 (nothing to do) with NX_SHADOW_FILTER=0
 bool patch_alpha_test(const std::vector<uint32_t>& in, uint32_t alpha_func, std::vector<uint32_t>& out);  // nvn_spirv_patch.cpp
 
 // Integer vertex inputs (nvn_spirv_patch.cpp): the kind of an NVN attribute format (0 float, 1 unsigned bits,

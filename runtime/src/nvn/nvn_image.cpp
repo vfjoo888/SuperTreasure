@@ -33,6 +33,8 @@ uint64_t simulated_image_memory_budget() {
 
 std::atomic<int> g_shadow_scale{1};
 
+}  // namespace
+
 int shadow_scale_multiplier() {
     if (const char* e = std::getenv("NX_SHADOW_SCALE"); e && *e) {
         int v = std::atoi(e);
@@ -41,6 +43,8 @@ int shadow_scale_multiplier() {
     int v = g_shadow_scale.load(std::memory_order_relaxed);
     return (v == 2 || v == 4) ? v : 1;
 }
+
+namespace {
 
 float render_scale_for(const Texture& texture) {
     const uint32_t target_width = internal_resolution_target_width();

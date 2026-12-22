@@ -469,6 +469,7 @@ def recomplauncher_json(version):
         "format": 1,
         "name": "SuperTreasure",
         "repo": "vfjoo888/SuperTreasure",
+        "handles_discord_presence": True,
         "inputs": [{
             "id": "game",
             "role": "game",
